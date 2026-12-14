@@ -1,10 +1,10 @@
-# OC Craft Planner 0.5.0 with AutoPattern 0.5.1
+# OC Craft Planner 0.6.0 with AutoPattern
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
 ## Setup
 
-Install [OC-CraftPlanner-0.5.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.5.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
+Install [OC-CraftPlanner-0.6.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.6.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
 
 | Endpoint | Connection | Contents |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Lua update 0.5.1** works with the existing 0.5.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
+**Compatibility.** The 0.6.0 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
 
 With an Internet Card, run this at the OpenOS shell. The -f flag replaces the installed script. Saved settings live in a separate file.
 
@@ -24,7 +24,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-The published 0.5.0 JAR still bundles the original script. Use the command above or copy the current program/auto.lua for the refresh fix. To install the older bundled version offline, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+To install offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -73,7 +73,35 @@ auto apply multiply=16 includegas=false
 auto rules
 ~~~
 
-Switches override saved settings for that invocation. Preview and apply each recompute the plan. The root option limits planning to the requested pattern, or to the first set of missing ingredients for a proxy. The rules command counts candidate machine IDs for this request. A manual decision made during preview does not persist into apply.
+Switches override saved settings for that invocation. Preview and apply each recompute the plan. The root option limits planning to the requested pattern, or to the first set of missing ingredients for a proxy. The rules command counts candidate machine IDs for this request. Recipe choices made during preview last for that run. R saves a base resource immediately, even during preview.
+
+## Base resources
+
+A base resource is something you supply independently. AutoPattern leaves the ingredient in its parent pattern and skips generating a pattern or visiting dependencies for that resource. AE2 can still report it as missing until you supply it. This list controls AutoPattern, not AE2's own internal simulation of installed patterns.
+
+When several recipes or crafting ingredients are offered, choose a number, press Enter for a placeholder, **B** to skip the named output for this run, **R** to remember it on this computer, or **Q** to cancel. The prompt identifies the output being skipped. Quiet mode still honors saved bases.
+
+| Command | Effect |
+| --- | --- |
+| `auto base add` | Save one output from the disconnected request interface. Leave the pattern intact. |
+| `auto base add slot=2 output=1` | Save the first output of the second request pattern. |
+| `auto base list` | Show the numbered list of saved bases. |
+| `auto base remove 3` | Forget entry 3. List numbers can change after edits. |
+| `auto base import slot=4` | Preview only slot 4 of the staging chest for import and clearing. |
+| `auto base import` | Preview all supported encoded patterns in the staging chest for import and clearing. |
+
+The list is stored separately in /home/.auto-pattern-bases. Matching uses the registry name, item or fluid type, item damage and visible NBT. Counts are ignored. Hidden NBT, tagged fluids and wildcard damage cannot be imported safely.
+
+### Bulk import
+
+1. Move any drafts you want to keep out of your staging chest. Put in encoded AE2 patterns whose outputs are the base resources. To use a separate chest, specify its address prefix with `auto base import chest=1234abcd`.
+2. Run `auto base import` and check the chest coordinates, slots and outputs. This command scans the whole chest unless you pass an explicit slot. It ignores the request slot setting. Every identifiable output is included, even secondary outputs and fluids. An unreadable output skips its whole pattern.
+3. Type **wipe** to save the list and replace every listed pattern with a blank, including duplicates and already saved bases. Any other answer cancels. The original recipe information is lost. Inputs are ignored.
+4. Run `auto base list` to check the result. The list is saved and read back before any slot is cleared. Changed or expired previews are skipped. If interrupted, the list may include patterns still in the chest. Review those slots before repeating the import.
+
+### Dust priorities
+
+To prefer macerating non-ore ingredients over combining small or tiny piles, set **11. Other priorities** to `macerator,packager` and save. For one run, use `auto preview prefer=macerator,packager`. Mixers still win for alloy dust. Reverse the two names to prefer packaging. Including macerator enables these routes for dust dependencies as well as direct requests. Leave it out to keep the default base-dust stopping rule. Ore processing stays excluded. Saved bases take precedence over machine choices.
 
 ## Selection rules
 
@@ -92,6 +120,7 @@ Apply checks all drafts before requesting yes. Each successful write spends one 
 * plannerStatus() reports reader and online capability. patternRequest(slot) works offline and returns outputs, a fingerprint and a server-side token. Use simulateRequest(token, output, mode) from the main adapter in interface or network mode within two minutes. The token is superseded by a new read from that OC computer.
 * craftStatus(stack) reports total and emittable without sending full recipe descriptions. simulateCraft and simulateRequest always select AE2 fast mode. getCraftPlan(ticket, offset, limit, true) omits complete branches and pages only shortages. Use releaseCraftPlan when finished.
 * checkDraft(reset, 0, outputCount, ...stacks) checks the virtual dependency graph without editing patterns. Outputs precede inputs. Pass count zero to start or recheck an audit. The audit expires after five minutes of inactivity or a changed crafting index.
+* nextBasePattern(start, last) previews the next supported encoded stack in the inclusive chest range. wipeBasePattern(slot, token) requires the same computer, same slot and unchanged stack within ten minutes.
 * The chest provides patternCapacity and stagePattern. The bundled program uses stagePattern in validation mode first and rechecks the AE2 encoding before consuming a blank.
 * getGTRecipes now also includes vanilla furnace recipes. An optional fourth argument true filters ore and recycling routes before sending results to OC.
 

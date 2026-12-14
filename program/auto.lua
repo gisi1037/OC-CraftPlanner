@@ -1,4 +1,4 @@
--- AutoPattern 0.5.1 for OC Craft Planner 0.5.0 and GTNH 2.9.1
+-- AutoPattern 0.6.0 for OC Craft Planner 0.6.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -28,6 +28,7 @@ if cmd=="install" then
 end
 local function help()
   print("auto setup | settings | list | preview | apply | rules")
+  print("auto base list | add | remove N | import [slot=N]")
   print("slot=1 output=1 request=auto|interface|network|sample")
   print("form=cast|metal heat=ebf|molten cool=split|direct")
   print("gas=xenon includegas=true lubricant=false multiply=1 choices=4")
@@ -36,7 +37,7 @@ local function help()
   print("Read an offline full Interface. Use an empty staging")
   print("chest with AE2 blanks. Connect main grid separately.")
 end
-if cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
+if cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
 local opt={slot=1,output=1,form="metal",heat="ebf",cool="direct",choices=4,max=4096,
   addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",prefer="",quiet=false,root=false}
 local path="/home/.auto-pattern.cfg"
@@ -79,15 +80,12 @@ local function loadSettings()
   end
   f:close()
 end
-local function saveSettings()
-  local rows={}
-  for _,k in ipairs(keys) do rows[#rows+1]=k.."="..tostring(opt[k]) end
-  local data=table.concat(rows,"\n").."\n"
+local function saveFile(path,data)
   local fs=require("filesystem")
   local tmp,backup=path..".new",path..".old"
   local f=assert(io.open(tmp,"w"));assert(f:write(data));f:close()
   f=assert(io.open(tmp,"r"));local valid=f:read("*a")==data;f:close()
-  assert(valid,"Cannot verify settings file")
+  assert(valid,"Cannot verify "..path)
   if fs.exists(path) then
     if fs.exists(backup) then assert(fs.remove(backup)) end
     assert(fs.rename(path,backup))
@@ -97,6 +95,12 @@ local function saveSettings()
     if fs.exists(backup) then fs.rename(backup,path) end
     error(why)
   end
+end
+local function saveSettings()
+  local rows={}
+  for _,k in ipairs(keys) do rows[#rows+1]=k.."="..tostring(opt[k]) end
+  local data=table.concat(rows,"\n").."\n"
+  saveFile(path,data)
 end
 local function display(k)
   if k=="quiet" then return opt.quiet and "Always use placeholders" or "Ask for small sets" end
@@ -118,6 +122,7 @@ local function settings()
     end
     print("----------------------------------------------")
     print("N Next   S Save   D Defaults   Q Discard")
+    print("Use auto base for saved base resources.")
     print(msg)
     io.write("> ")
     local a=(io.read() or "q"):lower()
@@ -138,7 +143,7 @@ local function settings()
       else
         if k=="prefer" then
           print("First matching machine wins. Use short IDs, e.g.")
-          print("wiremill,lathe,cuttingsaw,hammer")
+          print("macerator,packager,lathe,cuttingsaw")
           print("Use auto rules to inspect candidates.")
         end
         local hint=({choices="1-10",max="1-16384",multiply="positive integer",slot="1-512",output="1-64"})[k] or "Enter clears"
@@ -154,12 +159,88 @@ end
 loadSettings()
 if cmd=="settings" then settings();return end
 
-for i=2,#args do
+local baseCmd=cmd=="base" and (args[2] or "list")
+local importSlot
+for i=baseCmd and (baseCmd=="remove" and 4 or 3) or 2,#args do
   local k,v=args[i]:match("^(%a+)=(.*)$")
+  if baseCmd=="import" then
+    assert(k=="slot" or k=="chest","Use auto base import [slot=N] [chest=prefix]")
+    if k=="slot" then importSlot=parse("slot",v) end
+  end
   if args[i]=="quiet" or args[i]=="root" then opt[args[i]]=true
   elseif k then opt[k]=parse(k,v:lower())
   else error("Unknown option "..args[i],0) end
 end
+local function name(s)
+  return (s.label and s.label~="" and s.label) or (s.name..(s.damage and ":"..s.damage or ""))
+end
+local function key(s)
+  return table.concat({s.type or "item",s.name,tostring(s.damage or 0),s.tag or ""},"\0")
+end
+-- Store exact stack keys, never user-facing names or quantities as identity.
+local basePath="/home/.auto-pattern-bases"
+local bases={}
+local function hex(s)
+  return (s:gsub(".",function(c)return string.format("%02x",c:byte()) end))
+end
+local function readBases()
+  local fs=require("filesystem")
+  if not fs.exists(basePath) then
+    assert(not fs.exists(basePath..".old"),"Base list missing. Restore "..basePath..".old")
+    return
+  end
+  local f=assert(io.open(basePath,"r"))
+  for line in f:lines() do
+    local id,label=line:match("^(%x+)\t(.+)$")
+    assert(id and #id%2==0,"Invalid base list. Check "..basePath)
+    local k=id:gsub("..",function(pair)return string.char(tonumber(pair,16)) end)
+    bases[k]=label
+  end
+  f:close()
+end
+local function baseKeys()
+  local ids={}
+  for k in pairs(bases) do ids[#ids+1]=k end
+  table.sort(ids,function(a,b)
+    if bases[a]==bases[b] then return a<b end
+    return bases[a]<bases[b]
+  end)
+  return ids
+end
+local function saveBases()
+  local lines={}
+  for _,k in ipairs(baseKeys()) do lines[#lines+1]=hex(k).."\t"..bases[k].."\n" end
+  local data=table.concat(lines)
+  saveFile(basePath,data)
+  local f=assert(io.open(basePath,"r"))
+  local actual=f:read("*a");f:close()
+  assert(actual==data,"Base list failed verification. No patterns cleared.")
+end
+local function identifiable(s)
+  return s.name and s.name~="" and s.damage~=32767 and not s.wildcard
+    and (not s.hasTag or s.tag) and not (s.type=="fluid" and (s.tag or s.hasTag))
+end
+local function baseLabel(s)
+  local id=s.type=="fluid" and "fluid "..s.name or s.name..":"..(s.damage or 0)
+  return (name(s).." ["..id..(s.tag and ", NBT" or "").."]"):gsub("%c"," ")
+end
+local function remember(s)
+  assert(identifiable(s),"Cannot save ambiguous or hidden NBT. Pattern left intact.")
+  bases[key(s)]=baseLabel(s)
+end
+if baseCmd or cmd=="apply" or cmd=="preview" or cmd=="rules" then readBases() end
+if baseCmd=="list" or baseCmd=="remove" then
+  local ids=baseKeys()
+  if baseCmd=="remove" then
+    local k=ids[tonumber(args[3]) or 0]
+    assert(k,"Use auto base remove N with a number from auto base list.")
+    print("Removing "..bases[k]);bases[k]=nil;saveBases()
+  else
+    for i,k in ipairs(ids) do print(i..") "..bases[k]) end
+    print(#ids.." saved. auto base add | import [slot=N] | remove N")
+  end
+  return
+elseif baseCmd and baseCmd~="add" and baseCmd~="import" then help();return end
 local main,readers,chests={},{},{}
 local setup=cmd=="setup"
 local listing=cmd=="list"
@@ -246,17 +327,63 @@ local function pick(list,option)
   assert(#list==1,"Found "..#list.." matches for "..option..". Run auto list, then auto setup.")
   return component.proxy(list[1])
 end
+if baseCmd=="add" then
+  local reader=pick(readers,"source")
+  local request=assert(reader.patternRequest(opt.slot))
+  for _,s in ipairs(request.outputs) do
+    if s.slot==opt.output then
+      remember(s);saveBases()
+      print("Saved "..baseLabel(s)..". Reader pattern unchanged.")
+      return
+    end
+  end
+  error("No matching request output. Check slot= and output=.",0)
+end
+if baseCmd=="import" then
+  local chest=pick(chests,"chest")
+  assert(chest.nextBasePattern and chest.wipeBasePattern,"Chest import needs OC Craft Planner 0.6.0 on the server.")
+  local cap=assert(chest.patternCapacity())
+  local first,last=importSlot or 1,importSlot or cap.slots
+  assert(last<=cap.slots,"Invalid chest slot")
+  local pending,added,total={},0,0
+  print("Import from "..describe(chest.address,cap))
+  while first<=last do
+    local row=assert(chest.nextBasePattern(first,last))
+    if row.done then break end
+    assert(row.slot>=first and row.slot<=last,"Invalid chest scan")
+    first=row.slot+1
+    local valid=row.token and row.outputs and #row.outputs>0
+    for _,s in ipairs(row.outputs or {}) do if not identifiable(s) then valid=false end end
+    if valid then
+      print("Slot "..row.slot.." ("..row.count.." patterns)")
+      for _,s in ipairs(row.outputs) do
+        if not bases[key(s)] then added=added+1 end
+        remember(s)
+        print("  "..baseLabel(s))
+      end
+      pending[#pending+1]={slot=row.slot,token=row.token}
+      total=total+row.count
+    else print("Skipped "..row.slot.." - "..(row.error or "unidentified output or hidden NBT")) end
+  end
+  if total==0 then print("No eligible encoded patterns.");return end
+  print(added.." new bases. ALL "..total.." listed patterns will become blanks.")
+  io.write("Type wipe to save and clear, anything else cancels: ")
+  if io.read()~="wipe" then print("Cancelled. Nothing changed.");return end
+  saveBases()
+  print("Base list saved.")
+  local cleared=0
+  for _,row in ipairs(pending) do
+    local ok,why=chest.wipeBasePattern(row.slot,row.token)
+    if ok then cleared=cleared+1 else print("Skipped "..row.slot.." - "..tostring(why)) end
+  end
+  print("Cleared "..cleared.." of "..#pending.." chest slots.")
+  return
+end
 local me=pick(main,"addr")
 local reader=pick(readers,"source")
 assert(me.address~=reader.address,"Use separate reader and main grid adapters.")
 local writer
 if cmd=="apply" or #chests==1 then writer=pick(chests,"chest") end
-local function name(s)
-  return (s.label and s.label~="" and s.label) or (s.name..(s.damage and ":"..s.damage or ""))
-end
-local function key(s)
-  return table.concat({s.type or "item",s.name,tostring(s.damage or 0),s.tag or ""},"\0")
-end
 local function copy(s,q)
   local t={}
   for k,v in pairs(s) do t[k]=v end
@@ -270,13 +397,18 @@ local function text(stacks)
   end
   return table.concat(t," + ")
 end
-local function ask(list,describe)
+local once,always={},{}
+local function ask(list,describe,x)
   if #list==1 then return list[1] end
   if opt.quiet or #list>opt.choices or #list==0 then return end
   for i,r in ipairs(list) do print(i..") "..describe(r)) end
+  print("Base resource: "..name(x).."  B this run / R remember")
   while true do
-    io.write("Choose 1-"..#list..", Enter for placeholder, q to abort: ")
+    io.write("1-"..#list..", Enter placeholder, B/R base, Q abort: ")
     local a=io.read()
+    if a then a=a:lower() end
+    if a=="b" then return once end
+    if a=="r" then return always end
     if a=="q" or not a then error("Cancelled before writing",0) end
     if a=="" then return end
     if list[tonumber(a)] then return list[tonumber(a)] end
@@ -415,6 +547,17 @@ local function dustFeed(t,x)
     return n==1
   end)
 end
+-- Opt in to making dust from non-ore ingredients. Do not change the
+-- default recursion boundary for players who supply their own base dust.
+local dustRank={mixer=1,packager=3}
+local macerate=false
+for id in opt.prefer:gmatch("[^,]+") do
+  if id=="macerator" then
+    macerate=true
+    dustRank.macerator=dustRank.packager==2 and 3 or 2
+    break
+  elseif id=="packager" then dustRank.packager=2 end
+end
 local function prioritize(t,x)
   local f=form(x)
   if has(t,"wiremill") then return by(t,"wiremill") end
@@ -434,10 +577,6 @@ local function prioritize(t,x)
     if opt.form=="cast" and has(t,"fluidsolidifier") then return by(t,"fluidsolidifier") end
     if has(t,"compressor") then return by(t,"compressor") end
     if has(t,"fluidsolidifier") then return by(t,"fluidsolidifier") end
-  end
-  if f=="dust" then
-    if has(t,"mixer") then return by(t,"mixer") end
-    if has(t,"packager") then return by(t,"packager") end
   end
   if x.type=="fluid" then
     if opt.heat=="molten" and has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
@@ -466,6 +605,7 @@ end
 local visiting,done,rows,stats={},{},{},{}
 local function candidates(x,blastOnly)
   local groups,loop,count={},false,0
+  local bestDust=math.huge
   local f=form(x)
   local function accept(r)
     local m=machine(r)
@@ -473,9 +613,10 @@ local function candidates(x,blastOnly)
     local out=product(r,x)
     if not out or out.slot and out.slot~=1 or not r.outputs[1] then return end
     if key(r.outputs[1])~=key(x) and not (m=="fog_molten" and x.type=="fluid" and out.slot==1) then return end
-    if m=="macerator" or m=="orewasher" or m=="thermalcentrifuge" or m=="sifter" then return end
+    if m=="macerator" and (not macerate or f~="dust" or (out.chance or 10000)~=10000) then return end
+    if m=="orewasher" or m=="thermalcentrifuge" or m=="sifter" then return end
     if m=="packager" and not (f=="dust" and (contains(r,"dustTiny") or contains(r,"dustSmall"))) then return end
-    if f=="dust" and m~="mixer" and m~="packager" then return end
+    if f=="dust" and not dustRank[m] then return end
     if (f=="ingot" or f=="ingotHot") and (contains(r,"block") or contains(r,"nugget")) then loop=true;return end
     if m=="fluidextractor" and x.type=="fluid" and not contains(r,"ingot") then return end
     for _,s in ipairs(r.inputs) do
@@ -483,6 +624,13 @@ local function candidates(x,blastOnly)
       if s.name and visiting[key(s)] and not s.reusable then loop=true;return end
     end
     stats[m]=(stats[m] or 0)+1
+    -- Discard lower-ranked dust routes before the recipe cap. Hundreds of
+    -- scrap recipes must never hide a valid alloy mixer or preferred packager.
+    if f=="dust" then
+      local rank=dustRank[m]
+      if rank>bestDust then return end
+      if rank<bestDust then groups={};count=0;bestDust=rank end
+    end
     if count<256 then group(groups,r,x) end
     count=count+1
   end
@@ -527,7 +675,8 @@ local function tableInputs(x,r)
       local choices=assert(me.getTableChoices(x,r.recipe,s.slot,0,opt.choices))
       if not choices.done then return end
       print("Grid slot "..s.slot.." for "..name(x))
-      chosen=ask(choices.entries,name)
+      chosen=ask(choices.entries,name,x)
+      if chosen==once or chosen==always then return chosen end
       if not chosen then return end
     end
     if chosen.wildcard or chosen.hasContainer or chosen.hasTag and not chosen.tag then return end
@@ -542,7 +691,7 @@ local function resolve(x,root)
     if not why and (form(x)=="dust" or x.type=="fluid" and not root) then return end
     return placeholder(x,why or "unresolved")
   end
-  if not root and form(x)=="dust" and not has(t,"mixer") then return end
+  if not root and form(x)=="dust" and not macerate and not has(t,"mixer") then return end
   if not root and x.type=="fluid" and not has(t,"fog_molten") and not has(t,"fluidextractor") then
     local manual=false
     for _,r in ipairs(t) do if manualMachine(r) then manual=true end end
@@ -551,14 +700,16 @@ local function resolve(x,root)
   local function choose(opts)
     return ask(opts,function(r)
       return (r.suggestedLabel or machine(r)).." | "..text(consumed(r)).." -> "..text({product(r,x)})
-    end)
+    end,x)
   end
   local r=choose(t)
+  if r==once or r==always then return r end
   if not r then return placeholder(x,#t.." choices") end
   if machine(r)=="vacuumfreezer" and opt.cool=="direct" then
     local routes,reason=direct(r,x)
     if not routes then return placeholder(x,reason or "check direct cooling") end
     r=choose(routes)
+    if r==once or r==always then return r end
     if not r then return placeholder(x,"direct EBF choice") end
   end
   local out=product(r,x)
@@ -569,6 +720,7 @@ local function resolve(x,root)
   local inputs
   if r.crafting then inputs=tableInputs(x,r)
   else inputs=consumed(r) end
+  if inputs==once or inputs==always then return inputs end
   if not inputs or #inputs==0 then return manual("check inputs") end
   local factor=r.crafting and 1 or opt.multiply
   local scaled={}
@@ -589,7 +741,7 @@ local function requestTarget()
   for _,s in ipairs(request.outputs) do if s.slot==opt.output then return s,request.fingerprint,request.token end end
   error("No such request output. Check slot= and output=.",0)
 end
-assert(me.checkDraft,"Install OC Craft Planner 0.5.0 on the server first.")
+assert(me.checkDraft,"Install OC Craft Planner on the server first.")
 local target,fingerprint,token=requestTarget()
 local mode=opt.request
 if mode=="auto" then mode=target.named and target.name=="minecraft:paper" and "interface" or "sample" end
@@ -598,9 +750,7 @@ local function unchanged()
   return fingerprint==stamp and key(x)==key(target) and x.size==target.size
 end
 if cmd=="rules" then opt.quiet=true end
-local function usable(s)
-  return s.name and (not s.hasTag or s.tag) and not (s.type=="fluid" and s.hasTag) and s.damage~=32767
-end
+if identifiable(target) and bases[key(target)] then print("Saved base: "..name(target));return end
 local function fastMissing(x,proxy)
   local ticket
   if proxy then ticket=assert(me.simulateRequest(token,opt.output,mode))
@@ -722,7 +872,8 @@ local function expand(task)
   end
   if done[k] then return end
   if visiting[k] then warn("Existing cycle at "..name(x)..". Branch stopped.");return end
-  if not usable(x) then warn("Unidentified output. Skipping "..name(x));return end
+  if not identifiable(x) then warn("Unidentified output. Skipping "..name(x));return end
+  if bases[k] then print("Saved base: "..name(x));done[k]=true;return end
   if ore(x) or not task.root and x.type=="fluid" and (gasTier[x.name] or x.name=="lubricant" or x.name=="water" or x.name=="ic2distilledwater") then print("Raw resource: "..name(x));done[k]=true;return end
   visited=visited+1
   if visited>opt.max then error("Graph limit reached before writing. Increase max or use root.",0) end
@@ -745,7 +896,11 @@ local function expand(task)
       warn("Lookup failed: "..tostring(result))
       result=placeholder(x,"unresolved")
     end
-    if result then row=check(result,x) else print("Base resource: "..name(x)) end
+    if result==always then
+      remember(x);saveBases()
+      print("Saved base: "..name(x))
+    elseif result==once or not result then print("Base resource: "..name(x))
+    else row=check(result,x) end
     if row and not row.manual and not opt.root then children=row.inputs end
   end
   work[#work+1]={x=x,finish=true,row=row}
@@ -773,7 +928,7 @@ end
 print(visited.." inspected, "..#rows.." drafts, "..manual.." manual.")
 if cmd~="apply" or #rows==0 then
   if not writer then print("Preview only. Attach a staging chest for encoding checks.") end
-  print("No changes.");return
+  print("No patterns written.");return
 end
 local function capacity()
   local cap=assert(writer.patternCapacity())

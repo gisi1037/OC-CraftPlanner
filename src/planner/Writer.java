@@ -1,6 +1,8 @@
 package planner;
 
 import appeng.api.AEApi;
+import appeng.items.misc.ItemEncodedPattern;
+import appeng.items.misc.ItemEncodedUltimatePattern;
 import appeng.api.storage.data.*;
 import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
@@ -72,6 +74,88 @@ public final class Writer extends ManagedEnvironment {
         String block=inv instanceof InventoryLargeChest?"DoubleChest":tile.getClass().getSimpleName().replace("TileEntity","");
         return new Object[]{map("blanks",s.blanks,"free",s.free,"capacity",s.capacity,"slots",inv.func_70302_i_(),
             "block",block,"x",tile.field_145851_c,"y",tile.field_145848_d,"z",tile.field_145849_e)};
+    }
+    // One short-lived snapshot per previewed slot, scoped to the calling computer.
+    // A changed pattern must be previewed again, even if its output still matches.
+    private static final class Preview {
+        final String token=UUID.randomUUID().toString();
+        final String owner;
+        final ItemStack original;
+        final long created=System.nanoTime();
+        Preview(String owner,ItemStack original) {
+            this.owner=owner;
+            this.original=original;
+        }
+        boolean expired() { return System.nanoTime()-created>600_000_000_000L; }
+    }
+    private final Map<Integer,Preview> previews=new HashMap<>();
+    private int ticks;
+    @Override public boolean canUpdate() { return true; }
+    @Override public void update() {
+        if(++ticks>=200) {
+            ticks=0;
+            previews.values().removeIf(Preview::expired);
+        }
+    }
+    @Callback(doc="function(start:number[, last:number]):table -- Preview the next AE2 pattern in this chest. Slots start at 1.")
+    public Object[] nextBasePattern(Context c,Arguments a) {
+        IInventory inv=inventory();
+        int start=a.checkInteger(0),size=inv.func_70302_i_(),last=a.optInteger(1,size);
+        if(start<1 || last>size || start>last+1) throw new IllegalArgumentException("invalid chest range");
+        for(int i=start-1;i<last;i++) {
+            ItemStack item=inv.func_70301_a(i);
+            if(item==null) continue;
+            Class<?> type=item.func_77973_b().getClass();
+            if(type!=ItemEncodedPattern.class && type!=ItemEncodedUltimatePattern.class) continue;
+            previews.remove(i);
+            ItemStack original=item.func_77946_l();
+            try {
+                ICraftingPatternDetails details=((ItemEncodedPattern)item.func_77973_b())
+                    .getPatternForItem(original.func_77946_l(),tile.func_145831_w());
+                if(details==null || original.field_77994_a<1 || original.field_77994_a>64)
+                    throw new IllegalArgumentException("unreadable pattern");
+                IAEStack<?>[] outputs=details.getAEOutputs();
+                Object[] rows=list(outputs);
+                NBTTagList saved=original.func_77978_p().func_150295_c("out",10);
+                int expected=0;
+                for(int j=0;j<saved.func_74745_c();j++)
+                    if(!saved.func_150305_b(j).func_82582_d()) expected++;
+                if(rows.length==0 || rows.length!=expected) throw new IllegalArgumentException("unresolved output");
+                for(IAEStack<?> out:outputs) if(out!=null && out.getStackSize()<=0)
+                    throw new IllegalArgumentException("invalid output quantity");
+                Preview preview=new Preview(c.node().address(),original);
+                previews.put(i,preview);
+                return new Object[]{map("slot",i+1,"count",original.field_77994_a,"outputs",rows,"token",preview.token)};
+            } catch(RuntimeException e) {
+                return new Object[]{map("slot",i+1,"error","Cannot decode all outputs")};
+            }
+        }
+        return new Object[]{map("done",true)};
+    }
+    @Callback(doc="function(slot:number, token:string):boolean -- Exchange one unchanged previewed stack for the same number of blank patterns.")
+    public Object[] wipeBasePattern(Context c,Arguments a) {
+        int i=a.checkInteger(0)-1;
+        Preview preview=previews.get(i);
+        if(preview==null || !preview.token.equals(a.checkString(1)) || !preview.owner.equals(c.node().address()))
+            return new Object[]{null,"Preview missing or replaced"};
+        previews.remove(i);
+        IInventory inv=inventory();
+        if(preview.expired() || i>=inv.func_70302_i_() || !ItemStack.func_77989_b(preview.original,inv.func_70301_a(i)))
+            return new Object[]{null,"Pattern changed or preview expired"};
+        ItemStack blank=AEApi.instance().definitions().materials().blankPattern().maybeStack(preview.original.field_77994_a).get();
+        if(!inv.func_94041_b(i,blank) || blank.field_77994_a>Math.min(blank.func_77976_d(),inv.func_70297_j_()))
+            return new Object[]{null,"Chest cannot hold those blanks"};
+        try {
+            inv.func_70299_a(i,blank.func_77946_l());
+            inv.func_70296_d();
+            if(!ItemStack.func_77989_b(blank,inv.func_70301_a(i)))
+                throw new IllegalStateException("Blank pattern verification failed");
+        } catch(RuntimeException e) {
+            inv.func_70299_a(i,preview.original);
+            inv.func_70296_d();
+            throw e;
+        }
+        return new Object[]{true};
     }
     private static NBTTagList encodeList(IAEStack<?>[] cells) {
         NBTTagList list=new NBTTagList();

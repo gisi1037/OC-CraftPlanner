@@ -287,6 +287,89 @@ do
  me.checkDraft=original
  log("Network proxy, stale draft replay, mid-write recovery, new loop and bounded retry passed")
 end
+do
+ local path="/home/.auto-pattern-bases"
+ local function apply(...)
+  output={};auto("apply",...)
+ end
+ target=item("part");fixtures={};known={};short=nil
+ setRoutes("lathe","hammer")
+ input={"B"};apply("root");assert(#output==0 and not config[path])
+ input={"" ,"yes"};apply("root");assert(output[1].stacks[2].name=="minecraft:bedrock")
+ input={"r"};apply("root");assert(#output==0 and config[path]:find("part"))
+ local old=me.craftStatus
+ function me.craftStatus(x)assert(x.name~="part","visited a saved base");return old(x)end
+ target.size=55;apply();assert(#output==0)
+ target=item("product");fixtures.product={recipe("assembler","part","product")}
+ input={"yes"};apply();assert(#output==1 and output[1].stacks[2].name=="part")
+ me.craftStatus=old
+ auto("base","remove","1");assert(config[path]=="")
+ target=item("part");target.damage=2;target.hasTag=true;target.tag="\0\1\n\255"
+ auto("base","add");apply();assert(#output==0)
+ target.tag="\0\1\n\254"
+ input={"yes"};apply("root","quiet");assert(#output==1)
+ auto("base","remove","1")
+ target=item("part");target.form="dust"
+ setRoutes("packager","macerator")
+ fixtures.part[1].inputs[1].form="dustTiny"
+ fixtures.part[2].inputs[1].form="gem"
+ assert(run().label=="packager")
+ assert(run("prefer=macerator,packager").label=="macerator")
+ assert(run("prefer=packager,macerator").label=="packager")
+ fixtures.part[2].inputs[1].form="ore"
+ assert(run("prefer=macerator,packager").label=="packager")
+ fixtures.part[2].inputs[1].form="gem"
+ local pair=clone(fixtures.part)
+ for j=3,270 do fixtures.part[j]=recipe("macerator","scrap"..j,"part") end
+ fixtures.part[271]=recipe("mixer","alloy","part")
+ assert(run("prefer=macerator,packager").label=="mixer")
+ fixtures.part=pair
+ target=item("product");fixtures.product[1].inputs[1].form="dust"
+ known.stock={{inputs={}}}
+ input={"yes"};apply();assert(#output==1)
+ input={"yes"};apply("prefer=macerator,packager");assert(#output==2 and output[1].label=="macerator")
+ target=item("part");target.form="dust"
+ auto("base","add");apply("prefer=macerator,packager");assert(#output==0)
+ auto("base","remove","1")
+ log("One-run skip, permanent base, exact NBT, parent recipe and dust priorities passed")
+ local function example(slot,...)
+   return {slot=slot,token="t"..slot,outputs={...},count=1}
+ end
+ local hidden=item("hidden");hidden.hasTag=true
+ local slots={[2]=example(2,item("part"),fluid("water")),[3]=example(3,item("invalid"),hidden),
+   [5]=example(5,item("part")),[7]={slot=7,error="malformed"}}
+ local cleared={}
+ function writer.nextBasePattern(first,last)
+   for i=first,last do if slots[i] then return slots[i] end end
+   return {done=true}
+ end
+ function writer.wipeBasePattern(i,token)
+   assert(config[path]:find("part") and config[path]:find("water"),"wiped before saving list")
+   assert(token=="t"..i)
+   if i==5 then return nil,"changed" end
+   cleared[#cleared+1]=i;slots[i]=nil;return true
+ end
+ function writer.patternCapacity()return {slots=243,free=238,blanks=0,capacity=0}end
+ input={"no"};auto("base","import");assert(#cleared==0 and config[path]=="")
+ local fs=package.loaded.filesystem
+ local rename=fs.rename
+ function fs.rename(a,b)
+   if a==path..".new" then return nil,"disk full" end
+   return rename(a,b)
+ end
+ input={"wipe"};assert(not pcall(auto,"base","import"))
+ assert(#cleared==0 and config[path]=="");fs.rename=rename
+ input={"wipe"};auto("base","import")
+ assert(#cleared==1 and cleared[1]==2 and slots[3] and slots[5] and slots[7])
+ assert(not config[path]:find("invalid"))
+ local _,lines=config[path]:gsub("\n","");assert(lines==2)
+ target=fluid("water",9000);apply("root");assert(#output==0)
+ slots[243]=example(243,item("last"))
+ input={"wipe"};auto("base","import","slot=243")
+ assert(#cleared==2 and cleared[2]==243 and config[path]:find("last"))
+ auto("base","list")
+ log("Chest import, cancellation, save failure, changed slot, hidden outputs, duplicates, fluids and single slot passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()
