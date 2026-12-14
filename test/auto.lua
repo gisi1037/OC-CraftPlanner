@@ -232,6 +232,61 @@ assert(#output==3 and output[1].label=="mixer" and output[2].label=="furnace" an
 input={"yes"};output={};auto("apply","heat=molten")
 assert(#output==2 and output[2].label=="fog_molten" and #output[2].stacks==2)
 log("End-to-end mixer, furnace, fluid extraction and molten paths passed")
+-- The addon can return a stale snapshot as nil, reason or raise it as an OC error.
+do
+ local original=me.checkDraft
+ local stale="AE2 patterns changed, check again"
+ local resets,seen,probes=0,{},0
+ local molten=clone(target);molten.missing=144
+ target=item("mining-drone")
+ short={name="proxy",list={molten}}
+ local function apply()
+   input={"yes"};output={}
+   return pcall(auto,"apply","request=network","form=cast","heat=ebf","multiply=64")
+ end
+ function me.checkDraft(reset,slot,n,x)
+   if reset then resets=resets+1;seen={};if n==0 then return true end end
+   if n==0 then
+     probes=probes+1
+     if probes==2 then return nil,stale end
+     assert(seen["molten.alloy"] and seen["alloy-ingot"] and seen.mixed)
+     return true
+   end
+   if resets==1 and x.name=="alloy-ingot" then return nil,stale end
+   if resets==2 and x.name=="alloy-ingot" then error(stale) end
+   if resets==3 and x.name=="alloy-ingot" then assert(seen["molten.alloy"]) end
+   if resets==4 and x.name=="alloy-ingot" then return nil,stale end
+   assert(not seen[x.name]);seen[x.name]=true
+   return true
+ end
+ local ok,why=apply()
+ assert(ok,tostring(why))
+ assert(#output==3 and resets==6 and probes==4)
+ assert(output[1].label=="mixer" and output[3].label=="fluidextractor")
+ -- A changed dependency that now loops must stop before encoding.
+ resets=0
+ function me.checkDraft(reset,slot,n,x)
+   if reset then resets=resets+1 end
+   if n==0 then return nil,stale end
+   return resets<3 or x.name~="mixed"
+ end
+ ok,why=apply()
+ assert(not ok and #output==0 and tostring(why):lower():find("loop"),tostring(why))
+ -- Constant churn must be bounded. Other errors must not be retried.
+ local calls=0
+ function me.checkDraft()
+   calls=calls+1;assert(calls<10)
+   return nil,stale
+ end
+ ok,why=apply()
+ assert(not ok and #output==0 and calls>1 and calls<10 and tostring(why):find("refresh"),tostring(why))
+ calls=0
+ function me.checkDraft()calls=calls+1;return nil,"AE2 grid offline" end
+ ok,why=apply()
+ assert(not ok and #output==0 and calls==1 and tostring(why):find("AE2 grid offline"))
+ me.checkDraft=original
+ log("Network proxy, stale draft replay, mid-write recovery, new loop and bounded retry passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()

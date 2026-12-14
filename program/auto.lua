@@ -1,4 +1,4 @@
--- AutoPattern for OC Craft Planner 0.5.0 and GTNH 2.9.1
+-- AutoPattern 0.5.1 for OC Craft Planner 0.5.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -635,14 +635,51 @@ local function stage(row,write)
   for _,s in ipairs(row.inputs) do args[#args+1]=s end
   return assert(writer.stagePattern(table.unpack(args)))
 end
-local function resetCheck()
-  assert(me.checkDraft(true,0,0))
+-- Keep accepted edges in discovery order. A parent is already checked while
+-- expanding its children, before it appears in the postorder staging list.
+local accepted={}
+local function probe(row,reset)
+  local args={reset,0,0}
+  if row then
+    args[3]=1;args[4]=row.outputs[1]
+    for _,s in ipairs(row.inputs) do args[#args+1]=s end
+  end
+  local called,result,why=pcall(me.checkDraft,table.unpack(args))
+  if called and result~=nil then return result end -- false means a real cycle
+  if not called then why=result end
+  if tostring(why):find("AE2 patterns changed, check again",1,true) then return nil end
+  error(why or "Cannot check dependencies",0)
+end
+local function replay()
+  for i,r in ipairs(accepted) do
+    local ok=probe(r,i==1)
+    if ok==nil then return false end
+    if not ok then
+      error("AE2 change created a loop for "..name(r.outputs[1])..". Stopped. Review staged patterns.",0)
+    end
+  end
+  return true
+end
+local function withRefresh(fn,row)
+  for attempt=0,3 do
+    if attempt>0 then
+      print("AE2 refreshed. Rechecking "..#accepted.." drafts ("..attempt.."/3).")
+      os.sleep(0.1*attempt)
+    end
+    if attempt==0 or replay() then
+      local ok=fn(row)
+      if ok~=nil then return ok end
+    end
+  end
+  error("AE2 keeps refreshing. Pause pattern changes and review any staged patterns before retrying.",0)
+end
+local function addDraft(row)
+  -- The addon can reset and check the first draft in one server call.
+  return probe(row,#accepted==0)
 end
 local function safe(row)
-  local args={false,0,1,row.outputs[1]}
-  for _,s in ipairs(row.inputs) do args[#args+1]=s end
-  local ok,err=me.checkDraft(table.unpack(args))
-  if ok==nil then error(err or "Cannot check dependencies",0) end
+  local ok=withRefresh(addDraft,row)
+  if ok then accepted[#accepted+1]=row end
   return ok
 end
 local function check(row,x)
@@ -666,7 +703,6 @@ local visited=0
 local work={}
 print("Request "..opt.slot.."/"..opt.output..": "..name(target))
 print(opt.form.." / "..opt.heat.." / "..opt.cool.." / x"..opt.multiply)
-resetCheck()
 if mode=="sample" then work[1]={x=target,root=true}
 else
   print("Fast simulation: "..mode.." proxy")
@@ -747,22 +783,29 @@ if capacity()==0 then error("Put AE2 blanks in the chest and leave space for dra
 io.write("Stage "..#rows.." patterns in chest "..writer.address:sub(1,8).."? Type yes: ")
 if io.read()~="yes" then print("Cancelled.");return end
 assert(unchanged(),"Request changed. Stopped.")
-resetCheck()
+accepted={}
 for _,r in ipairs(rows) do
   assert(safe(r),"Dependency graph changed. Run preview again.")
+end
+local function canWrite(r)
+  -- Replay can be slow, so check the request and supply again after it.
+  assert(unchanged(),"Request changed. Stopped.")
+  local fresh=known(r.target)
+  if fresh.total>0 or fresh.emittable then return false end
+  local valid=probe(nil,false)
+  if valid==false then error("Network changed. Stopped.",0) end
+  return valid
 end
 for _,r in ipairs(rows) do
   while capacity()==0 do
     io.write("Empty drafts and refill blanks. Enter continues, q stops: ")
     if io.read()~="" then print("Stopped. Previous drafts remain encoded.");return end
   end
-  assert(unchanged(),"Request changed. Stopped.")
-  local fresh=known(r.target)
-  if fresh.total>0 or fresh.emittable then print("Already supplied: "..name(r.target))
-  else
-    assert(me.checkDraft(false,0,0),"Network changed. Stopped.")
+  if withRefresh(canWrite,r) then
     local slot=stage(r,true)
     print("Chest "..slot..": "..name(r.target))
+  else
+    print("Already supplied: "..name(r.target))
   end
 end
 print("Done. Remove the request and review staged patterns before installation.")
