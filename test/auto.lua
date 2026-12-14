@@ -1,0 +1,245 @@
+-- Run from build/ with OpenComputers' LuaJ. No Minecraft network is needed.
+local auto=assert(loadfile("../program/auto.lua"))
+local log=print
+local input,output,fixtures={}, {}, {}
+local config={}
+local me,writer={address="aaaa"},{address="bbbb"}
+local reader={address="cccc"}
+function reader.plannerStatus()return {reader=true,online=false} end
+function me.plannerStatus()return {reader=false,online=true} end
+package.loaded.component={
+ list=function()return pairs({aaaa="me_interface",bbbb="pattern_writer",cccc="me_interface"})end,
+ proxy=function(a)return a=="aaaa" and me or a=="cccc" and reader or writer end,
+ methods=function(a)if a~="bbbb" then return {plannerStatus=false} else return {stagePattern=false} end end
+}
+package.loaded.term={clear=function()end}
+package.loaded.filesystem={
+ exists=function(p)return config[p]~=nil end,
+ remove=function(p)config[p]=nil;return true end,
+ rename=function(p,q)config[q]=config[p];config[p]=nil;return true end
+}
+local open=io.open
+io.open=function(p,mode)
+  if p:sub(1,6)~="/home/" then return open(p,mode) end
+  if mode=="r" and not config[p] then return nil end
+  return {lines=function()return config[p]:gmatch("[^\n]+")end,read=function()return config[p] end,
+    write=function(_,s)config[p]=s;return true end,close=function()end}
+end
+io.read=function()return table.remove(input,1)end
+io.write=function()end
+print=function()end
+os.sleep=function()end
+local function item(id,n)return {name=id,damage=0,type="item",size=n or 1,slot=1}end
+local function recipe(id,x,y)
+ return {machine="gt.recipe."..id,inputs={item(x)},outputs={item(y)},suggestedLabel=id}
+end
+local target=item("part")
+local known={}
+local planCount,blocked,short=0,nil,nil
+function me.simulateCraft(x)planCount=planCount+1;return x.name end
+function me.getCraftPlan(id,n,limit,fast)
+ assert(fast)
+ if short and id==short.name then return {state="missing",missing=short.list,done=true}end
+ return {state="ready",done=true}
+end
+function me.releaseCraftPlan()return true end
+function me.checkDraft(reset,slot,n,x,i)return not (blocked and i and i.name==blocked)end
+local function clone(x)
+ if type(x)~="table" then return x end
+ local t={} for k,v in pairs(x)do t[k]=clone(v) end;return t
+end
+function reader.patternRequest(slot)assert(slot==1);return {outputs={target},token="exact"}end
+function me.craftStatus(x,i,n,excluded)
+ assert(excluded==nil)
+ local entries=known[x.name] or {}
+ return {entries=entries,total=#entries}
+end
+function me.getGTRecipes(x)return {entries=clone(fixtures[x.name]) or {},done=true}end
+function me.getTableRecipes(x)return {entries=clone(fixtures["table"..x.name]) or {},done=true}end
+function writer.patternCapacity()return {blanks=26,free=26}end
+function writer.stagePattern(write,craft,label,n,...)
+ if write then output[#output+1]={label=label,craft=craft,n=n,stacks={...}} end
+ return #output+1
+end
+local function run(...)
+ input={"yes"};output={};auto("apply","root","quiet",...)
+ assert(#output==1,"expected a draft")
+ return output[1]
+end
+input={"1","2","3","5","3","7","s"}
+auto("settings")
+local path="/home/.auto-pattern.cfg"
+assert(config[path]:find("choices=3") and config[path]:find("root=true"))
+local saved=config[path]
+input={"1","q"};auto("settings");assert(config[path]==saved)
+input={"d","s"};auto("settings");assert(config[path]:find("choices=4"))
+log("Settings save, discard and reset passed")
+do
+ local c=package.loaded.component
+ local oldList,oldProxy,oldCap=c.list,c.proxy,writer.patternCapacity
+ local other={address="dddd",plannerStatus=function()return {reader=true,online=false,block="Interface",x=17,y=65,z=-9} end}
+ c.list=function()return pairs({aaaa="me_controller",bbbb="pattern_writer",cccc="me_interface",dddd="me_interface"})end
+ c.proxy=function(a)if a=="dddd" then return other end;return oldProxy(a)end
+ writer.patternCapacity=function()return {blanks=243,slots=243,capacity=243,free=239}end
+ local lines={}
+ local quietPrint=print
+ print=function(msg)lines[#lines+1]=msg end
+ local saved=config[path]
+ config[path]=saved.."\naddr=dead\nsource=bad\nchest=beef\n"
+ auto("list")
+ local transcript=table.concat(lines,"\n")
+ assert(transcript:find("17, 65, %-9") and transcript:find("243 writable"))
+ input={"q"};auto("setup");assert(config[path]:find("addr=dead"))
+ input={"2","yes"};auto("setup")
+ assert(config[path]:find("addr=aaaa") and config[path]:find("source=dddd") and config[path]:find("chest=bbbb"))
+ assert(not pcall(auto,"preview","source="))
+ input={"1","yes"};auto("setup");assert(config[path]:find("source=cccc"))
+ c.list,c.proxy,writer.patternCapacity=oldList,oldProxy,oldCap
+ print=quietPrint
+ config[path]=saved
+ log("Adapter coordinates, stale addresses, cancellation, ambiguity and saved bindings passed")
+end
+fixtures.part={recipe("assembler","wire","part")}
+fixtures.tablepart={{machine="crafting_table",crafting=true,inputs={item("dust")},outputs={item("part")},complete=true}}
+assert(run().label=="assembler")
+fixtures.tablepart=nil
+fixtures.part={recipe("chemicalreactor","ore","part")}
+assert(run().stacks[2].name=="minecraft:bedrock")
+fixtures.part={recipe("extruder","ingot","part"),recipe("fluidsolidifier","molten","part")}
+assert(run("form=cast").label=="fluidsolidifier")
+assert(run("form=metal").label=="extruder")
+fixtures.part={recipe("fog_molten","dust","part"),recipe("fluidextractor","ingot","part")}
+fixtures.part[2].inputs[1].form="ingot"
+target.type="fluid";for _,r in ipairs(fixtures.part) do r.outputs[1].type="fluid" end
+assert(run("heat=molten").label=="fog_molten")
+assert(run("heat=ebf").label=="fluidextractor")
+target.type="item"
+fixtures.part={recipe("vacuumfreezer","hot","part")}
+fixtures.part[1].inputs[1].hotIngot=true
+fixtures.hot={recipe("blastfurnace","dust","hot")}
+fixtures.hot[1].outputs[1].size=3
+local direct=run("cool=direct")
+assert(direct.stacks[1].name=="part" and direct.stacks[1].size==3 and direct.stacks[2].name=="dust")
+assert(run("cool=split").label=="vacuumfreezer")
+fixtures.part={}
+assert(run().stacks[2].name=="minecraft:bedrock")
+fixtures.part={recipe("lathe","a","part"),recipe("hammer","b","part")}
+input={"2","yes"};output={};auto("apply","root")
+assert(output[1].label=="lathe")
+assert(run("prefer=lathe").label=="lathe")
+fixtures.part={recipe("assembler","wire","part")}
+fixtures.wire={recipe("wiremill","ingot","wire")}
+known.ingot={{inputs={}}}
+output={};input={"yes"};auto("apply")
+assert(#output==2 and output[1].label=="wiremill" and output[2].label=="assembler")
+output={};auto("preview");assert(#output==0)
+target.slot=2;assert(run("output=2").label=="assembler");target.slot=1
+assert(target.name=="part" and target.size==1)
+log("Request, route, choice, manual, recursion and preview tests passed")
+
+local function fluid(id,q)return {name=id,type="fluid",size=q or 1000,slot=1} end
+local function gas(id,ticks)
+ local r=recipe("blastfurnace","dust","part")
+ r.inputs[1].form="dust";r.inputs[2]=fluid(id);r.ticks=ticks
+ r.inputs[3]={name="circuit",damage=4,size=0,reusable=true}
+ r.outputs[2]=item("byproduct");r.outputs[2].slot=2;r.outputs[2].chance=500
+ return r
+end
+fixtures.part={gas("argon",60),gas("krypton",30),gas("xenon",40),gas("oganesson",1)}
+local result=run("multiply=8")
+assert(result.stacks[3].name=="xenon" and result.stacks[3].size==8000)
+assert(result.n==1 and #result.stacks==3 and result.stacks[1].size==8 and result.stacks[2].size==8)
+assert(#run("includegas=false").stacks==2)
+assert(run("gas=neon").stacks[3].name=="argon")
+fixtures.part={gas("radon",85),gas("neon",40),gas("krypton",45)}
+assert(run().stacks[3].name=="neon")
+assert(run("gas=radon").stacks[3].name=="radon")
+assert(run("gas=nitrogen").stacks[2].name=="minecraft:bedrock")
+fixtures.part={gas("oganesson",10)}
+assert(run("gas=argon").stacks[3].name=="oganesson")
+local cut=recipe("cuttingsaw","plank","part")
+local water=clone(cut);cut.inputs[2]=fluid("lubricant",5);water.inputs[2]=fluid("water")
+fixtures.part={cut,water}
+assert(#run().stacks==2)
+assert(run("lubricant=true").stacks[3].name=="lubricant")
+log("Gas tier, oganesson, lubricant, catalyst, yield and batch tests passed")
+local function setRoutes(...)
+ fixtures.part={}
+ for _,m in ipairs({...}) do fixtures.part[#fixtures.part+1]=recipe(m,"stock","part") end
+end
+target.form="stick";setRoutes("lathe","fluidsolidifier","extruder")
+assert(run().label=="extruder" and run("form=cast").label=="fluidsolidifier")
+setRoutes("lathe");assert(run().label=="lathe")
+target.form="plate";setRoutes("hammer","metalbender","fluidsolidifier")
+assert(run().label=="metalbender" and run("form=cast").label=="fluidsolidifier")
+target.form="block";setRoutes("packager","compressor","fluidsolidifier")
+assert(run().label=="compressor" and run("form=cast").label=="fluidsolidifier")
+target.form="wireGt01";setRoutes("extruder","wiremill","fluidsolidifier")
+assert(run("form=cast").label=="wiremill")
+target.form="dust";setRoutes("packager","mixer","macerator")
+fixtures.part[1].inputs[1].form="dustSmall"
+assert(run().label=="mixer")
+target.form="ingot";setRoutes("furnace","assembler")
+fixtures.part[1].inputs[1].form="dust"
+assert(run().label=="furnace")
+setRoutes("unpackager");fixtures.part[1].inputs[1].form="block"
+assert(run().label:find("LOOP"))
+target.form=nil
+for _,m in ipairs({"distillery","distillationtower","fluidchemicaleactor","largechemicalreactor"}) do
+ setRoutes(m);assert(run().stacks[2].name=="minecraft:bedrock")
+end
+setRoutes("assembler");blocked="stock";assert(run().label:find("LOOP"));blocked=nil
+local t={machine="crafting_table",crafting=true,recipe=1,inputs={item("real-hammer")},outputs={item("part")},complete=true}
+t.inputs[1].tool="craftingToolHardHammer";t.inputs[1].singleUse=item("disposable-hammer")
+t.inputs[1].hasContainer=true
+fixtures.part={};fixtures.tablepart={t}
+assert(run("multiply=7").stacks[2].name=="disposable-hammer" and run("multiply=7").stacks[1].size==1)
+t.inputs[1].singleUse=nil;assert(run().manual or run().stacks[2].name=="minecraft:bedrock")
+fixtures.tablepart=nil
+log("Machine rules, loop rejection, chemical placeholders and single-use tools passed")
+target=item("minecraft:paper");target.named=true;target.hasTag=true;target.label="My Proxy"
+local usedMode
+function me.simulateRequest(token,index,mode)
+ assert(token=="exact" and index==1);usedMode=mode;return "proxy"
+end
+short={name="proxy",list={item("part")}};short.list[1].missing=1
+setRoutes("assembler")
+assert(run().stacks[1].name=="part" and usedMode=="interface")
+assert(run("request=network").label=="assembler" and usedMode=="network")
+short=nil;output={};auto("apply");assert(#output==0)
+target=item("part");known.part={{inputs={item("do-not-expand")}}}
+planCount=0;auto("apply")
+assert(planCount==1 and #output==0)
+log("Offline request, both exact proxy modes and fast ready short-circuit passed")
+-- Full metal routes. The ore source and the secondary output never become drafts.
+known={};fixtures={};short=nil
+target=fluid("molten.alloy",144)
+local extract=recipe("fluidextractor","alloy-ingot","unused")
+extract.outputs={clone(target)};extract.inputs[1].form="ingot";extract.inputs[1].material="Alloy"
+local melt=recipe("fog_molten","mixed","unused")
+melt.outputs={clone(target),fluid("waste",10)}
+melt.outputs[2].slot=2
+melt.inputs[1].form="dust";melt.inputs[1].material="Alloy"
+local furnace=recipe("furnace","mixed","alloy-ingot")
+furnace.inputs[1].form="dust";furnace.inputs[1].material="Alloy"
+local mixer=recipe("mixer","raw","mixed")
+mixer.inputs[1].form="dust"
+fixtures[target.name]={extract,melt}
+fixtures["alloy-ingot"]={furnace}
+fixtures.mixed={mixer}
+input={"yes"};output={};auto("apply")
+assert(#output==3 and output[1].label=="mixer" and output[2].label=="furnace" and output[3].label=="fluidextractor")
+input={"yes"};output={};auto("apply","heat=molten")
+assert(#output==2 and output[2].label=="fog_molten" and #output[2].stacks==2)
+log("End-to-end mixer, furnace, fluid extraction and molten paths passed")
+-- Install from the same string the addon returns, validate and restore backup.
+local program=assert(open("../program/auto.lua","rb"))
+local data=program:read("*a");program:close()
+io.open=function(p,mode)
+ if mode=="rb" and not config[p] then return nil end
+ return {read=function()return config[p] end,write=function(_,s)config[p]=s;return true end,close=function()end}
+end
+config["/bin/auto.lua"]="old"
+assert(load(data))("install",data)
+assert(config["/bin/auto.lua"]==data and config["/bin/auto.lua.bak.0"]=="old")
+log("In-game installation and backup passed")
