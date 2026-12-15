@@ -30,7 +30,7 @@ function Build-Jar($folder, $name, $extra) {
   if ($LASTEXITCODE) {throw "Packaging failed"}
   Write-Output $name
 }
-$mod="build\OC-CraftPlanner-0.8.0.jar"
+$mod="build\OC-CraftPlanner-0.8.1.jar"
 Build-Jar src $mod @()
 if ($Test) { Build-Jar test "build\planner-test.jar" @($mod) }
 } finally { Pop-Location }

@@ -32,6 +32,7 @@ final class Stacks {
     }
     static IAEStack<?> target(Arguments a,int position) {
         Map<?,?> t=a.checkTable(position);
+        if("unsupported".equals(t.get("type"))) throw new IllegalArgumentException("Only items and fluids can be encoded");
         Object name=t.get("name");
         if(!(name instanceof String)) throw new IllegalArgumentException("need registry name");
         boolean fluid="fluid".equals(t.get("type")) || t.containsKey("amount");
@@ -59,8 +60,18 @@ final class Stacks {
         return AEApi.instance().storage().createItemStack(s);
     }
     static Map<String,Object> detail(IAEStack<?> x) {
-        Map<String,Object> r=x instanceof IAEItemStack ? item(((IAEItemStack)x).getItemStack())
-            : fluid(((IAEFluidStack)x).getFluidStack());
+        Map<String,Object> r;
+        if(x instanceof IAEItemStack) r=item(((IAEItemStack)x).getItemStack());
+        else if(x instanceof IAEFluidStack) r=fluid(((IAEFluidStack)x).getFluidStack());
+        else {
+            // AE2 also carries custom channels. Thaumic Energistics returns
+            // "essentia" and the aspect tag. Never supply a fake registry ID.
+            String label=x.getClass().getSimpleName();
+            try {
+                label=x.getStackType().getId()+" "+x.getUnlocalizedName();
+            } catch(RuntimeException ignored) { /* A third-party label is optional. */ }
+            r=map("type","unsupported","name","","label",label);
+        }
         r.put("size",x.getStackSize());
         r.put("exactSize",Long.toString(x.getStackSize()));
         return r;

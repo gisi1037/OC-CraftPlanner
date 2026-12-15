@@ -4,11 +4,12 @@ Push-Location $PSScriptRoot
 try {
     & .\build.ps1 -Instance $Instance -Jdk $Jdk -Test
     $oc=Join-Path $Instance "mods\OpenComputers-1.12.71-GTNH.jar"
-    & "$Jdk\bin\java.exe" -cp "build\planner-test.jar;build\OC-CraftPlanner-0.8.0.jar" planner.GuardTest
+    $cp="build\planner-test.jar;build\OC-CraftPlanner-0.8.1.jar"
+    & "$Jdk\bin\java.exe" -cp $cp planner.GuardTest
     if ($LASTEXITCODE) {throw "Guard test failed"}
-    & "$Jdk\bin\java.exe" -cp "build\planner-test.jar;build\OC-CraftPlanner-0.8.0.jar" planner.StagingTest
+    & "$Jdk\bin\java.exe" -cp $cp planner.StagingTest
     if ($LASTEXITCODE) {throw "Staging test failed"}
-    & "$Jdk\bin\java.exe" -cp "build\planner-test.jar;build\OC-CraftPlanner-0.8.0.jar" planner.ChainTest
+    & "$Jdk\bin\java.exe" -cp $cp planner.ChainTest
     if ($LASTEXITCODE) {throw "Complete chain test failed"}
     & "$Jdk\bin\javac.exe" -cp $oc -d build test\Run.java
     if ($LASTEXITCODE) {throw "LuaJ harness compilation failed"}

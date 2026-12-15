@@ -53,6 +53,7 @@ public class Check {
     }
     private void test() {
         try {
+            StackTest.main(new String[0]);
             ItemStack iron=new ItemStack(Items.field_151042_j,7);
             ItemStack gold=new ItemStack(Items.field_151043_k,1);
             ItemStack p=AEApi.instance().definitions().items().encodedPattern().maybeStack(1).get();

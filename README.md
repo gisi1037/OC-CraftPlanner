@@ -1,10 +1,10 @@
-# OC Craft Planner 0.8.0 with AutoPattern 0.8.2
+# OC Craft Planner 0.8.1 with AutoPattern 0.8.3
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
 ## Setup
 
-Install [OC-CraftPlanner-0.8.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.8.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
+Install [OC-CraftPlanner-0.8.1.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.8.1.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
 
 | Endpoint | Connection | Contents |
 | --- | --- | --- |
@@ -16,9 +16,9 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Already on addon 0.8.0?** Use the wget command below to install AutoPattern 0.8.2. The superdense plate, heat capacitor and cable fixes are in Lua. Existing settings are preserved.
+**Upgrading from 0.8.0 or earlier?** Replace the addon, restart the server, run `reboot` in OpenOS and update AutoPattern. The fix for `AEEssentiaStack cannot be cast to IAEFluidStack` requires the 0.8.1 JAR. Existing settings are preserved.
 
-**Older addons.** Replace the addon, restart the server, run reboot in OpenOS to refresh cached adapter methods and then update the script.
+**Thaumic Energistics.** AutoPattern reports missing essentia by aspect and continues with the remaining items and fluids. Supply the listed aspects separately. Fast checks show the shortage from the first plan that reports each aspect. Complete checks ignore stock and only report missing production routes. AutoPattern cannot encode essentia outputs. It leaves patterns with unsupported outputs untouched during base import. Scripts reading AE2 rows should check for `type="unsupported"` and use `label` for display. The registry name is empty on these rows.
 
 AE2 can rebuild its pattern index while a plan is running. The addon compares the inputs of recipes reached by the loop check, including items that had no producer. Equivalent rebuilds, reordered providers and unrelated changes preserve the checked drafts. When dependencies actually change or a check expires, the script rechecks the drafts. It stops on a newly detected loop or after three unsuccessful retries. Review previously staged patterns before restarting an interrupted write.
 
@@ -28,7 +28,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-For an offline install of 0.8.2, copy program/auto.lua from the repository to /bin/auto.lua. The original 0.8.0 JAR bundles the older 0.8.0 script. To install that bundled version, type lua at the OpenOS prompt and run the following line.
+For an offline install of AutoPattern 0.8.3 from the 0.8.1 JAR, type lua at the OpenOS prompt and run the following line.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")

@@ -242,6 +242,40 @@ target=item("part");known.part={{inputs={item("do-not-expand")}}}
 planCount=0;auto("apply")
 assert(planCount==1 and #output==0)
 log("Offline request, both exact proxy modes and fast ready short-circuit passed")
+do
+ local oldPrint,oldPlan,oldRelease=print,me.getCraftPlan,me.releaseCraftPlan
+ local lines,released={},0
+ print=function(s) lines[#lines+1]=s end
+ function me.releaseCraftPlan() released=released+1;return true end
+ local aspect={type="unsupported",name="",label="essentia ignis",slot=1,size=9,missing=6,exactMissing="6"}
+ local part=item("part");part.missing=1
+ target=item("proxy");known={}
+ function me.getCraftPlan(id,n,limit,fast)
+   assert(id=="proxy" and fast)
+   if n==0 then return {state="missing",missing={aspect},next=32,done=false} end
+   assert(n==32)
+   return {state="missing",missing={part},done=true}
+ end
+ assert(run("request=network").label=="assembler" and released==1)
+ assert(table.concat(lines,"\n"):find("essentia ignis %(missing 6%)"))
+ me.getCraftPlan=oldPlan
+ lines={};output={};short={name="proxy",list={aspect}}
+ auto("apply","request=interface")
+ local messages=table.concat(lines,"\n")
+ assert(#output==0 and messages:find("Supply manually: essentia ignis") and not messages:find("fully craftable"))
+ target=item("part");known.part={{inputs={aspect}}};short.name="part";lines={}
+ auto("apply")
+ messages=table.concat(lines,"\n")
+ assert(#output==0 and messages:find("essentia ignis") and not messages:find("Ready: part"))
+ target=aspect;lines={};auto("apply")
+ assert(#output==0 and table.concat(lines,"\n"):find("Cannot encode essentia ignis") and released==3)
+ target=item("part");lines={}
+ function me.getCraftPlan()error("AEEssentiaStack cannot be cast to class appeng.api.storage.data.IAEFluidStack")end
+ auto("apply")
+ assert(#output==0 and released==4 and table.concat(lines,"\n"):find("Install OC Craft Planner 0.8.1"))
+ print,me.getCraftPlan,me.releaseCraftPlan=oldPrint,oldPlan,oldRelease
+ log("Mixed shortage pages, manual essentia, proxy and child status, unsupported root and old addon passed")
+end
 -- Full metal routes. The ore source and the secondary output never become drafts.
 known={};fixtures={};short=nil
 target=fluid("molten.alloy",144)
@@ -728,6 +762,15 @@ do
  input={"yes"};output={};auto("apply")
  assert(#output==2 and output[1].stacks[1].name=="subpart" and output[2].stacks[1].name=="unpatterned")
  assert(uploaded==3 and rounds>3 and lastMode=="sample" and planCount==1 and not cancel)
+ do
+   local oldPrint,lines=print,{}
+   print=function(s) lines[#lines+1]=s end
+   known.machine[1].inputs[3]={type="unsupported",name="",label="essentia aer",size=7}
+   input={"yes"};output={};auto("apply")
+   assert(#output==2 and table.concat(lines,"\n"):find("Supply manually: essentia aer"))
+   known.machine[1].inputs[3]=nil
+   print=oldPrint
+ end
  input={};output={};auto("apply","plan=missing")
  assert(planCount==2 and #output==0)
  target=item("minecraft:paper");target.named=true;target.label="Private proxy";target.hasTag=true

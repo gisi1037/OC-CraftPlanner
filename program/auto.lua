@@ -1,4 +1,4 @@
--- AutoPattern 0.8.2 for OC Craft Planner 0.8.0 and GTNH 2.9.1
+-- AutoPattern 0.8.3 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -279,7 +279,7 @@ local function saveBases()
   assert(actual==data,"Base list failed verification. No patterns cleared.")
 end
 local function identifiable(s)
-  return s.name and s.name~="" and s.damage~=32767 and not s.wildcard
+  return s.type~="unsupported" and s.name and s.name~="" and s.damage~=32767 and not s.wildcard
     and (not s.hasTag or s.tag or s.nameOnly and s.customName) and not (s.type=="fluid" and (s.tag or s.hasTag))
 end
 local function baseLabel(s)
@@ -1076,9 +1076,13 @@ local function requestTarget()
 end
 assert(me.checkDraft,"Install OC Craft Planner on the server first.")
 if not me.renamedItem then
-  warn("Update the server addon to 0.8.0 to enable all features.")
+  warn("Update the server addon to 0.8.1 to enable all features.")
 end
 local target,fingerprint,token=requestTarget()
+if target.type=="unsupported" then
+  warn("Cannot encode "..name(target)..". Select an item or fluid output.")
+  return
+end
 local mode=opt.request
 if mode=="auto" then mode=target.named and target.name=="minecraft:paper" and "interface" or "sample" end
 local function unchanged()
@@ -1193,6 +1197,18 @@ print("Dust: Mixer > "..(packFirst and "Packager > Macerator" or "Macerator > Pa
   ..(macerate and "" or " (matching ingots only)"))
 local chain,checked
 local scheduled={}
+-- Report custom AE2 channels separately. Their labels are not item IDs.
+local supplies={}
+local function manualSupply(s)
+  if s.type~="unsupported" then return false end
+  local label=name(s)
+  if not supplies[label] then
+    supplies[label]=true
+    local amount=s.exactMissing or s.missing
+    print("Manual supply needed: "..label..(amount and " (missing "..amount..")" or ""))
+  end
+  return true
+end
 local function rawResource(s)
   return ore(s) or s.type=="fluid" and (gasTier[s.name] or s.name=="lubricant"
     or s.name=="water" or s.name=="ic2distilledwater")
@@ -1233,8 +1249,10 @@ local function gaps(inputs)
     checked=page.checked
     if page.cycle then warn("Existing AE2 cycle at "..name(page.cycle)..". Branch stopped.") end
     for _,s in ipairs(page.missing) do
-      scheduled[key(s)]=true
-      list[#list+1]=s
+      if not manualSupply(s) then
+        scheduled[key(s)]=true
+        list[#list+1]=s
+      end
     end
     if page.done then return list end
     os.sleep(0)
@@ -1267,6 +1285,7 @@ end
 -- Postorder traversal. In complete mode only unpatterned identities reach Lua.
 local function expand(task)
   local x=task.x
+  if manualSupply(x) then return end
   local k=key(x)
   if task.finish then
     if task.row then rows[#rows+1]=task.row end
@@ -1325,6 +1344,10 @@ local ok,err=pcall(function()
 end)
 if not ok then
   if chain then pcall(me.endChain,chain,true) end
+  if tostring(err):find("IAEFluidStack",1,true) and tostring(err):find("cannot be cast",1,true) then
+    warn("AE2 stack conversion failed. Install OC Craft Planner 0.8.1 or newer on the server and restart.")
+    return
+  end
   error(err,0)
 end
 if cmd=="rules" then
@@ -1343,6 +1366,12 @@ for i,r in ipairs(rows) do
   print(i..". "..r.label.." | "..text(r.inputs).." -> "..text(r.outputs))
 end
 print(visited.." inspected, "..#rows.." drafts, "..manual.." manual.")
+if next(supplies) then
+  local labels={}
+  for label in pairs(supplies) do labels[#labels+1]=label end
+  table.sort(labels)
+  print("Supply manually: "..table.concat(labels,", "))
+end
 if cmd~="apply" or #rows==0 then
   if not writer then print("Preview only. Attach a staging chest for encoding checks.") end
   print("No patterns written.");return

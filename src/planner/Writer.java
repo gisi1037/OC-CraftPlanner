@@ -121,8 +121,9 @@ public final class Writer extends ManagedEnvironment {
                 for(int j=0;j<saved.func_74745_c();j++)
                     if(!saved.func_150305_b(j).func_82582_d()) expected++;
                 if(rows.length==0 || rows.length!=expected) throw new IllegalArgumentException("unresolved output");
-                for(IAEStack<?> out:outputs) if(out!=null && out.getStackSize()<=0)
-                    throw new IllegalArgumentException("invalid output quantity");
+                for(IAEStack<?> out:outputs) if(out!=null && (out.getStackSize()<=0 ||
+                        !(out instanceof IAEItemStack || out instanceof IAEFluidStack)))
+                    throw new IllegalArgumentException("unsupported pattern output");
                 Preview preview=new Preview(c.node().address(),original);
                 previews.put(i,preview);
                 String label=details.isCraftable()?"Crafting Table":original.func_82837_s()?original.func_82833_r():"";
