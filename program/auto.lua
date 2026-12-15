@@ -1,4 +1,4 @@
--- AutoPattern 0.6.0 for OC Craft Planner 0.6.0 and GTNH 2.9.1
+-- AutoPattern 0.6.1 for OC Craft Planner 0.6.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -142,13 +142,25 @@ local function settings()
         opt[k]=values[pos%#values+1]
       else
         if k=="prefer" then
-          print("First matching machine wins. Use short IDs, e.g.")
-          print("macerator,packager,lathe,cuttingsaw")
-          print("Use auto rules to inspect candidates.")
+          print("Current: "..display("prefer"))
+          print("Example: macerator,packager")
+          print("M puts Macerator first. P puts Packager first.")
+          print("Enter keeps current. - clears. S saves on menu.")
         end
         local hint=({choices="1-10",max="1-16384",multiply="positive integer",slot="1-512",output="1-64"})[k] or "Enter clears"
+        if k=="prefer" then hint="M/P or comma list" end
         io.write(labels[tonumber(a)].." ("..hint.."): ")
         local v=(io.read() or ""):lower():gsub("%s+","")
+        if k=="prefer" then
+          if v=="m" or v=="p" then
+            local order={v=="m" and "macerator,packager" or "packager,macerator"}
+            for id in opt.prefer:gmatch("[^,]+") do
+              if id~="macerator" and id~="packager" then order[#order+1]=id end
+            end
+            v=table.concat(order,",")
+          elseif v=="" then v=opt.prefer
+          elseif v=="-" then v="" end
+        end
         local ok,new=pcall(parse,k,v)
         if ok then opt[k]=new else msg=new end
       end
@@ -547,16 +559,34 @@ local function dustFeed(t,x)
     return n==1
   end)
 end
--- Opt in to making dust from non-ore ingredients. Do not change the
--- default recursion boundary for players who supply their own base dust.
-local dustRank={mixer=1,packager=3}
-local macerate=false
+-- Prefer the actual ingot-to-dust recipe over machine-part recycling.
+-- "Pulp" is a display name. Match GT material IDs, never translated names.
+local macerate,packFirst=false,false
 for id in opt.prefer:gmatch("[^,]+") do
-  if id=="macerator" then
-    macerate=true
-    dustRank.macerator=dustRank.packager==2 and 3 or 2
-    break
-  elseif id=="packager" then dustRank.packager=2 end
+  if id=="macerator" then macerate=true;break end
+  if id=="packager" then packFirst=true end
+end
+local function ingotFeed(r,x,out)
+  local mat=x.material
+  if not mat or mat=="" then mat=out.material end
+  if not mat or mat=="" or r.specialSlot then return false end
+  local found=false
+  for _,s in ipairs(r.inputs) do
+    if not s.reusable and s.size>0 then
+      if found or form(s)~="ingot" or s.material~=mat or (s.chance or 10000)~=10000
+          or not identifiable(s) then return false end
+      found=true
+    end
+  end
+  return found
+end
+local function dustRank(m,ingot)
+  if m=="mixer" then return 1 end
+  if m=="packager" then return packFirst and 2 or 5 end
+  if m=="macerator" then
+    if ingot then return 3 end
+    if macerate then return 4 end
+  end
 end
 local function prioritize(t,x)
   local f=form(x)
@@ -605,7 +635,7 @@ end
 local visiting,done,rows,stats={},{},{},{}
 local function candidates(x,blastOnly)
   local groups,loop,count={},false,0
-  local bestDust=math.huge
+  local bestDust,ingotLoop=math.huge,false
   local f=form(x)
   local function accept(r)
     local m=machine(r)
@@ -613,21 +643,26 @@ local function candidates(x,blastOnly)
     local out=product(r,x)
     if not out or out.slot and out.slot~=1 or not r.outputs[1] then return end
     if key(r.outputs[1])~=key(x) and not (m=="fog_molten" and x.type=="fluid" and out.slot==1) then return end
-    if m=="macerator" and (not macerate or f~="dust" or (out.chance or 10000)~=10000) then return end
+    if m=="macerator" and (f~="dust" or (out.chance or 10000)~=10000) then return end
     if m=="orewasher" or m=="thermalcentrifuge" or m=="sifter" then return end
     if m=="packager" and not (f=="dust" and (contains(r,"dustTiny") or contains(r,"dustSmall"))) then return end
-    if f=="dust" and not dustRank[m] then return end
+    local ingot=m=="macerator" and ingotFeed(r,x,out)
+    local rank=f=="dust" and dustRank(m,ingot)
+    if f=="dust" and not rank then return end
     if (f=="ingot" or f=="ingotHot") and (contains(r,"block") or contains(r,"nugget")) then loop=true;return end
     if m=="fluidextractor" and x.type=="fluid" and not contains(r,"ingot") then return end
     for _,s in ipairs(r.inputs) do
       if ore(s) then return end
-      if s.name and visiting[key(s)] and not s.reusable then loop=true;return end
+      if s.name and visiting[key(s)] and not s.reusable then
+        loop=true
+        if ingot then ingotLoop=true end
+        return
+      end
     end
     stats[m]=(stats[m] or 0)+1
     -- Discard lower-ranked dust routes before the recipe cap. Hundreds of
     -- scrap recipes must never hide a valid alloy mixer or preferred packager.
-    if f=="dust" then
-      local rank=dustRank[m]
+    if rank then
       if rank>bestDust then return end
       if rank<bestDust then groups={};count=0;bestDust=rank end
     end
@@ -635,6 +670,10 @@ local function candidates(x,blastOnly)
     count=count+1
   end
   local all=pages(me.getGTRecipes,x,accept,true)
+  if f=="dust" and bestDust==5 and (macerate or cmd=="rules" or ingotLoop) then
+    print(name(x)..(ingotLoop and ": ingot would loop back to this dust." or
+      ": no eligible Macerator recipe returned. Using Packager."))
+  end
   local t,blocked=variants(groups)
   if not blastOnly and f~="dust" and x.type~="fluid" and not has(t,"assembler") and not has(t,"wiremill")
       and not f:match("^plate") and f~="ingot" and f~="ingotHot" then
@@ -853,6 +892,8 @@ local visited=0
 local work={}
 print("Request "..opt.slot.."/"..opt.output..": "..name(target))
 print(opt.form.." / "..opt.heat.." / "..opt.cool.." / x"..opt.multiply)
+print("Dust: Mixer > "..(packFirst and "Packager > Macerator" or "Macerator > Packager")
+  ..(macerate and "" or " (matching ingots only)"))
 if mode=="sample" then work[1]={x=target,root=true}
 else
   print("Fast simulation: "..mode.." proxy")

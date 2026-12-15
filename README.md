@@ -1,4 +1,4 @@
-# OC Craft Planner 0.6.0 with AutoPattern
+# OC Craft Planner 0.6.0 with AutoPattern 0.6.1
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Compatibility.** The 0.6.0 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
+**Compatibility.** The 0.6.1 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
 
 With an Internet Card, run this at the OpenOS shell. The -f flag replaces the installed script. Saved settings live in a separate file.
 
@@ -24,7 +24,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-To install offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+For the updated dust priorities, use the command above or copy program/auto.lua directly. To install the older bundled script offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -101,7 +101,11 @@ The list is stored separately in /home/.auto-pattern-bases. Matching uses the re
 
 ### Dust priorities
 
-To prefer macerating non-ore ingredients over combining small or tiny piles, set **11. Other priorities** to `macerator,packager` and save. For one run, use `auto preview prefer=macerator,packager`. Mixers still win for alloy dust. Reverse the two names to prefer packaging. Including macerator enables these routes for dust dependencies as well as direct requests. Leave it out to keep the default base-dust stopping rule. Ore processing stays excluded. Saved bases take precedence over machine choices.
+Run `auto settings`, select **11. Other priorities**, enter **M**, then **S** to save. M moves Macerator ahead of Packager, P reverses them, and both preserve your other machine IDs. Enter keeps your current value. A dash clears it. You can also type the full comma-separated list. For one run use `auto preview prefer=macerator,packager`.
+
+A direct dust request or a shortage from a proxy now prefers a registered Macerator recipe consuming the same material's ingot over small or tiny piles, even with an empty preference. For example, Radox Polymer Pulp uses the Radox Polymer Ingot when available. Mixers still win for alloys. Explicit Packager-first ordering overrides the ingot preference. Macerator in the list enables other non-ore grinding recipes and continues through dust dependencies. Otherwise ordinary base dusts still stop recursion. Saved bases always stop planning.
+
+The planner prints the effective dust order at startup. It excludes ore inputs, secondary products, chance-only maceration and recipes that feed back into the current dependency chain. If the ingot already needs the pulp, the planner will not use it to make that pulp.
 
 ## Selection rules
 

@@ -370,6 +370,66 @@ do
  auto("base","list")
  log("Chest import, cancellation, save failure, changed slot, hidden outputs, duplicates, fluids and single slot passed")
 end
+-- A GT polymer has the display name "Pulp" but the dust ore prefix.
+do
+ function writer.patternCapacity()return {blanks=64,free=64}end
+ local function polymer(form,label,n)
+   local x=item("radox-"..form,n)
+   x.form=form;x.material="RadoxPoly";x.label="Radox Polymer "..label
+   return x
+ end
+ local pulp=polymer("dust","Pulp",1)
+ local ingot=polymer("ingot","Ingot",1)
+ local function route(id,src)
+   local r=recipe(id,"src","out")
+   r.inputs={src};r.outputs={clone(pulp)}
+   return r
+ end
+ local small=route("packager",polymer("dustSmall","Small Pile",4))
+ local tiny=route("packager",polymer("dustTiny","Tiny Pile",9))
+ local grind=route("macerator",ingot)
+ local scrap=route("macerator",polymer("plate","Plate",1))
+ local mixer=route("mixer",item("stock"))
+ target=pulp;short=nil;known={[ingot.name]={{}}}
+ fixtures={[pulp.name]={small,tiny,grind,scrap}}
+ local function checkIngot(row)
+   assert(row.label=="macerator" and row.stacks[2].name==ingot.name,"Expected Radox ingot, got "..row.label)
+ end
+ checkIngot(run())
+ checkIngot(run("prefer=macerator,packager"))
+ fixtures[pulp.name]={scrap,grind,tiny,small}
+ input={"1","yes"};output={};auto("apply","root","prefer=packager,macerator")
+ assert(output[1].label=="packager")
+ input={"11","lathe,cuttingsaw","11","P","s"};auto("settings")
+ assert(config[path]:find("prefer=packager,macerator,lathe,cuttingsaw"))
+ input={"11","M","11","","s"};auto("settings")
+ assert(config[path]:find("prefer=macerator,packager,lathe,cuttingsaw"))
+ target=item("proxy");short={name="proxy",list={clone(pulp)}};short.list[1].missing=64
+ input={"yes"};output={};auto("apply","request=network","multiply=64")
+ assert(#output==1);checkIngot(output[1]);assert(output[1].stacks[2].size==64)
+ short=nil;target=pulp
+ for j=5,270 do fixtures[pulp.name][j]=scrap end
+ checkIngot(run())
+ fixtures[pulp.name][271]=mixer
+ assert(run().label=="mixer")
+ fixtures[pulp.name]={small,grind}
+ blocked=ingot.name;assert(run().label:find("LOOP"));blocked=nil
+ grind.outputs[1].chance=5000;assert(run().label=="packager")
+ grind.outputs[1].chance=10000
+ target=ingot;known={}
+ local smelt=recipe("furnace","src","out")
+ smelt.inputs={pulp};smelt.outputs={ingot};fixtures[ingot.name]={smelt}
+ local oldPrint,lines=print,{}
+ print=function(msg) lines[#lines+1]=msg end
+ input={"yes"};output={};auto("apply","quiet")
+ print=oldPrint
+ assert(table.concat(lines,"\n"):find("ingot would loop"))
+ assert(#output>0)
+ for _,row in ipairs(output) do assert(row.label~="macerator","ingot fed itself through dust") end
+ input={"11","-","s"};auto("settings");assert(config[path]:find("prefer=\n"))
+ input={"d","s"};auto("settings")
+ log("Radox pulp, saved priorities, scaled proxy, scrap, mixer and loop safety passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()
