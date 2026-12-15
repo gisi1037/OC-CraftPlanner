@@ -239,12 +239,12 @@ public final class Planner extends ManagedEnvironment {
         return ok(map("entries",rows.toArray(),"emittable",cg.canEmitFor(key),"next",end,"done",end>=patterns.size(),"total",patterns.size()));
     }
 
-    @Callback(doc="function(stack:table[, offset:number[, limit:number]]):table -- Find server GregTech recipes by output.")
+    @Callback(doc="function(stack:table[, offset:number[, limit:number]]):table -- Find GT recipes by output. For quick lookups pass true as fifth argument for Assembly Line.")
     public Object[] getGTRecipes(Context c,Arguments a) {
         grid();
         return ok(Recipes.lookup(target(a),a));
     }
-    @Callback(doc="function(stack:table[, offset:number[, limit:number]]):table -- Find ordinary crafting table recipes.")
+    @Callback(doc="function(stack:table[, offset:number[, limit:number]]):table -- Find table recipes. Fourth argument true includes Dire Crafting.")
     public Object[] getTableRecipes(Context c,Arguments a) {
         grid();
         return ok(TableRecipes.lookup(target(a),a,false));
@@ -254,6 +254,16 @@ public final class Planner extends ManagedEnvironment {
     public Object[] getTableChoices(Context c,Arguments a) {
         grid();
         return ok(TableRecipes.lookup(target(a),a,true));
+    }
+
+    @Callback(doc="function(stack:table, name:string):table -- Copy an item with a custom name. Empty name clears only display.Name.")
+    public Object[] renamedItem(Context c,Arguments a) {
+        grid();
+        IAEStack<?> stack=target(a);
+        String name=a.checkString(1);
+        if(!(stack instanceof IAEItemStack) || name.length()>80 || name.chars().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("expected item and up to 80 printable characters");
+        return ok(item(rename(((IAEItemStack)stack).getItemStack(),name)));
     }
 
     @Callback(doc="function(slot:number[, label:string]):string -- Read or set a processing pattern name on this full interface. Empty label clears it.")

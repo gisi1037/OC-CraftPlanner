@@ -540,6 +540,104 @@ do
  me.getTableRecipes=oldTables;config[path]=saved
  log("Bolt machine priority, E shortcut, x64 extrusion, cutting saw and grid-only fallback passed")
 end
+do
+ local previous=config[path]
+ config[path]=nil
+ known={}; short=nil; blocked=nil
+ local originalStatus,oldGT,oldTables=me.craftStatus,me.getGTRecipes,me.getTableRecipes
+ function me.renamedItem(s,label)
+   local x=clone(s); x.size=1
+   x.named=label~=""; x.customName=x.named and label or nil
+   x.label=x.customName or x.name
+   x.hasTag=x.named or x.baseTag~=nil
+   x.nameOnly=x.named and not x.baseTag
+   x.tag=x.baseTag and x.baseTag..label or nil
+   return x
+ end
+ function me.craftStatus(x)
+   local supplied=known[x.customName or x.name]
+   return {total=supplied and 1 or 0}
+ end
+ function me.getGTRecipes(x,start,n,quick,lines)
+   assert(quick and lines)
+   return oldGT(x)
+ end
+ function me.getTableRecipes(x,start,n,dire)
+   assert(dire)
+   return oldTables(x)
+ end
+ local uiv=item("dreamcraft:CircuitUIV",4)
+ uiv.damage=5
+ target=me.renamedItem(uiv,"Assline2")
+ local draft=run("multiply=64")
+ assert(not draft.craft and draft.label=="Rename Assline2" and #draft.stacks==2)
+ assert(draft.stacks[1].customName=="Assline2" and draft.stacks[1].size==1)
+ assert(draft.stacks[2].name==uiv.name and not draft.stacks[2].named and draft.stacks[2].damage==5)
+ uiv.baseTag="other-data";target=me.renamedItem(uiv,"Custom")
+ draft=run()
+ assert(draft.stacks[1].tag=="other-dataCustom" and draft.stacks[2].tag=="other-data")
+ log("Name-only without raw NBT, renamed UIV circuit, metadata and unrelated NBT passed")
+ local zpm="dreamcraft:CircuitZPM"
+ target=item("fusion")
+ local line=recipe("assemblyline","casing","fusion")
+ line.assembly=true
+ for i=2,5 do line.inputs[i]=item(zpm);line.inputs[i].slot=i end
+ line.inputs[6]=item("wire",32)
+ line.inputs[7]={name="solder",size=1152,type="fluid"}
+ fixtures.fusion={line}
+ known={[zpm]=true,casing=true,wire=true,solder=true}
+ input={"n","yes"};output={};auto("apply","multiply=64")
+ assert(#output==4)
+ for i,label in ipairs({"Assline","Assline1","Assline2"}) do
+   assert(output[i].stacks[1].customName==label and output[i].stacks[2].name==zpm)
+   assert(output[i].stacks[1].size==1 and output[i].stacks[2].size==1)
+ end
+ local normal=output[4]
+ assert(not normal.craft and normal.label=="Assembly Line" and #normal.stacks==8)
+ local t=normal.stacks
+ assert(t[1].size==1 and t[2].name=="casing" and not t[3].named and t[3].name==zpm)
+ for i=4,6 do assert(t[i].size==1 and t[i].slot==i-1 and t[i].customName==output[i-3].stacks[1].customName) end
+ assert(t[7].size==32 and not t[7].named and t[8].type=="fluid" and t[8].size==1152)
+ input={"q"};output={};assert(not pcall(auto,"apply") and #output==0)
+ input={"n","n","19","TestLine","s"};auto("settings");assert(config[path]:find("alias=TestLine"))
+ line.inputs[8]=item("wire",2);line.inputs[8].slot=7
+ known.TestLine1=true
+ input={"a","yes"};output={};auto("apply","multiply=64")
+ assert(#output==4)
+ local advanced=output[4];t=advanced.stacks
+ assert(advanced.label=="Advanced Assembly Line" and t[1].size==64 and t[3].size==64)
+ assert(t[4].customName=="TestLine" and t[5].customName=="TestLine1" and t[6].customName=="TestLine2")
+ assert(t[7].size==2048 and t[8].size==73728 and t[9].size==128 and t[9].customName=="TestLine")
+ assert(output[3].stacks[1].size==1 and output[3].stacks[2].name=="wire")
+ input={"","yes"};output={};auto("apply","root","alias=MyLine","multiply=1024")
+ assert(#output==1 and output[1].stacks[4].customName=="MyLine" and output[1].stacks[1].size==1)
+ line.inputs[8]=me.renamedItem(item(zpm),"TestLine")
+ input={"yes"};output={};auto("apply","root")
+ assert(#output==1 and output[1].label:find("EDIT"))
+ log("Assembly Line x1, advanced x64, slot names, alias reuse, saved prefix, collision and cancel passed")
+ target=item("infinity")
+ local grid={machine="dire_crafting",dire=true,recipe=2,inputs={},outputs={item("infinity",2)},suggestedLabel="Dire Crafting"}
+ for i=1,81 do grid.inputs[i]=item(i==81 and "star" or "dust");grid.inputs[i].slot=i end
+ fixtures.tableinfinity={grid,{machine="crafting_table",crafting=true,recipe=1,inputs={item("dust")},outputs={item("infinity")}}}
+ draft=run("multiply=64")
+ assert(not draft.craft and draft.label=="Dire Crafting" and #draft.stacks==3)
+ assert(draft.stacks[1].size==128 and draft.stacks[2].size==5120 and draft.stacks[3].size==64)
+ for i=1,81 do grid.inputs[i].name="part"..i end
+ draft=run()
+ assert(#draft.stacks==82 and draft.stacks[82].name=="part81")
+ grid.inputs={item("star"),item("star")};grid.shaped=false
+ grid.inputs[1].choices=2
+ function me.getTableChoices(x,id,slot) assert(id==2 and slot==1);return {done=true,entries={item("dust"),item("star")}} end
+ input={"2","yes"};output={};auto("apply","root")
+ assert(#output[1].stacks==2 and output[1].stacks[2].size==2)
+ grid.inputs[1].choices=nil;grid.inputs[1].wildcard=true
+ assert(run().label:find("EDIT"))
+ fixtures.infinity={recipe("assembler","other","infinity")}
+ assert(run().label=="assembler")
+ config[path]=previous
+ me.craftStatus,me.getGTRecipes,me.getTableRecipes=originalStatus,oldGT,oldTables
+ log("Dire 9x9, shapeless choices, 81 distinct inputs, grouping, multiplication, fallback and machine priority passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()

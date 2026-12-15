@@ -14,7 +14,7 @@ $prism=Split-Path (Split-Path (Split-Path $Instance))
 $guava="$prism\libraries\com\google\guava\guava\17.0\guava-17.0.jar"
 $oc="$Instance\mods\OpenComputers-1.12.71-GTNH.jar"
 $ae="$Instance\mods\appliedenergistics2-rv3-beta-1104-GTNH.jar"
-$deps=@((Get-ChildItem "$Instance\mods\gtnhlib-*.jar").FullName,$oc,$ae,$SrgJar,$guava,"$Instance\mods\gregtech-5.09.54.275.jar")
+$deps=@((Get-ChildItem "$Instance\mods\gtnhlib-*.jar").FullName,$oc,$ae,$SrgJar,$guava,"$Instance\mods\Avaritia-1.100.jar","$Instance\mods\gregtech-5.09.54.275.jar")
 foreach ($file in $deps) {if (!$file -or !(Test-Path $file)) {throw "Missing dependency $file. See README."}}
 function Build-Jar($folder, $name, $extra) {
   $classes="build\$folder-$([guid]::NewGuid())"
@@ -30,7 +30,7 @@ function Build-Jar($folder, $name, $extra) {
   if ($LASTEXITCODE) {throw "Packaging failed"}
   Write-Output $name
 }
-$mod="build\OC-CraftPlanner-0.6.4.jar"
+$mod="build\OC-CraftPlanner-0.7.0.jar"
 Build-Jar src $mod @()
 if ($Test) { Build-Jar test "build\planner-test.jar" @($mod) }
 } finally { Pop-Location }

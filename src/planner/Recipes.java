@@ -5,6 +5,7 @@ import appeng.api.storage.data.*;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import li.cil.oc.api.machine.Arguments;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -14,6 +15,7 @@ import static planner.Stacks.*;
 final class Recipes {
     private static final Map<Object,List<Recipes>> index=new HashMap<>();
     private final GTRecipe recipe;
+    private RecipeAssemblyLine line;
     private ItemStack furnaceInput,furnaceOutput;
     private final String machine;
     private Recipes(String machine,GTRecipe recipe) {this.machine=machine;this.recipe=recipe;}
@@ -28,7 +30,16 @@ final class Recipes {
             ref.furnaceInput=(ItemStack)e.getKey();ref.furnaceOutput=(ItemStack)e.getValue();
             if(ref.furnaceOutput.func_77973_b()!=null) ref.add(itemKey(ref.furnaceOutput));
         }
+        // The NEI map is a visualization. Only the real registry preserves bus order
+        // and distinguishes consumed stacks from the research item and data stick.
+        for(RecipeAssemblyLine line:RecipeAssemblyLine.sAssemblylineRecipes) {
+            if(line.mOutput==null || line.mOutput.func_77973_b()==null || line.mInputs==null) continue;
+            Recipes ref=new Recipes("gt.recipe.assemblyline",null);
+            ref.line=line;
+            ref.add(itemKey(line.mOutput));
+        }
         for(RecipeMap<?> m:new TreeMap<>(RecipeMap.ALL_RECIPE_MAPS).values()) {
+            if(m==RecipeMaps.assemblylineVisualRecipes) continue;
             for(GTRecipe r:m.getAllRecipes()) {
                 if(!r.mEnabled || r.mFakeRecipe || r.mHidden) continue;
                 Recipes ref=new Recipes(m.unlocalizedName,r);
@@ -47,6 +58,7 @@ final class Recipes {
     private boolean matches(IAEStack<?> key) {
         if(key instanceof IAEItemStack) {
             ItemStack target=((IAEItemStack)key).getItemStack();
+            if(line!=null) return line.mOutput.func_77969_a(target) && ItemStack.func_77970_a(line.mOutput,target);
             if(furnaceOutput!=null) return furnaceOutput.func_77969_a(target) && ItemStack.func_77970_a(furnaceOutput,target);
             for(ItemStack s:recipe.mOutputs) if(s!=null && s.func_77969_a(target)
                 && ItemStack.func_77970_a(s,target)) return true;
@@ -58,6 +70,7 @@ final class Recipes {
     }
     // Skip bulk recycling and secondary outputs before serializing them into OC.
     private boolean production(IAEStack<?> key) {
+        if(line!=null) return true;
         if(furnaceInput!=null) return !raw(furnaceInput);
         if(key instanceof IAEItemStack) {
             if(recipe.mOutputs.length==0 || recipe.mOutputs[0]==null) return false;
@@ -94,11 +107,41 @@ final class Recipes {
         List<Object> page=new ArrayList<>();
         while(i<stop && page.size()<n) {
             Recipes ref=rows.get(i++);
+            // Legacy quick lookups cannot safely encode duplicate line slots.
+            if(ref.line!=null && quick && (a.count()<5 || !a.checkBoolean(4))) continue;
             if(ref.matches(key) && (!quick || ref.production(key))) page.add(ref.describe());
         }
         return map("next",i,"done",i==rows.size(),"entries",page.toArray());
     }
+    private ItemStack lineInput(int i) {
+        ItemStack base=line.mInputs[i];
+        // Use the pack's Any-tier circuit when offered as an actual alternative.
+        if(line.mOreDictAlt!=null && i<line.mOreDictAlt.length && line.mOreDictAlt[i]!=null) {
+            for(ItemStack alt:line.mOreDictAlt[i]) {
+                if(alt==null || alt.func_77973_b()==null || alt.field_77994_a!=base.field_77994_a) continue;
+                String id=net.minecraft.item.Item.field_150901_e.func_148750_c(alt.func_77973_b());
+                if(id!=null && id.matches("dreamcraft:Circuit(ULV|LV|MV|HV|EV|IV|LuV|ZPM|UV|UHV|UEV|UIV|UMV|UXV|MAX)")) return alt;
+            }
+        }
+        return base;
+    }
+    private Map<String,Object> describeLine() {
+        List<Object> inputs=new ArrayList<>();
+        for(int i=0;i<line.mInputs.length;i++) {
+            if(line.mInputs[i]==null) continue;
+            ItemStack s=lineInput(i);
+            Map<String,Object> part=item(s);
+            part.put("slot",i+1);
+            part.put("reusable",s.field_77994_a==0);
+            inputs.add(part);
+        }
+        if(line.mFluidInputs!=null) for(FluidStack f:line.mFluidInputs) if(f!=null) inputs.add(fluid(f));
+        return map("machine",machine,"assembly",true,"suggestedLabel","Assembly Line",
+            "inputs",inputs.toArray(),"outputs",new Object[]{item(line.mOutput)},
+            "ticks",line.mDuration,"eut",line.mEUt);
+    }
     Map<String,Object> describe() {
+        if(line!=null) return describeLine();
         if(furnaceInput!=null) {
             Map<String,Object> input=item(furnaceInput);
             input.put("size",1);

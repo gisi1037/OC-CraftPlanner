@@ -137,11 +137,46 @@ public class Check {
                 }
                 if(circuit) break;
             }
+            lineTest(comp,ctx,iron);
             tableTest(comp,ctx,iron,gold);
             check(circuit,"circuit 4 suggestion");
             System.out.println("PLANNER TEST PASS");
         } catch(Throwable t) {System.out.println("PLANNER TEST FAIL"); t.printStackTrace();}
 
+    }
+    static void lineTest(Component comp,Context ctx,ItemStack iron) throws Exception {
+        ItemStack renamed=Planner.rename(iron,"Assline2");
+        Map<String,Object> hidden=Stacks.item(renamed);
+        check(Boolean.TRUE.equals(hidden.get("nameOnly")),"plain rename");
+        hidden.remove("tag");
+        Object base=comp.invoke("renamedItem",ctx,hidden,"")[0];
+        check(Boolean.FALSE.equals(value(base,"hasTag")) && Boolean.FALSE.equals(value(base,"named")),"remove only name");
+        Object named=comp.invoke("renamedItem",ctx,Stacks.item(iron),"Assline1")[0];
+        check("Assline1".equals(value(named,"customName")),"set name");
+        renamed.func_77978_p().func_74768_a("other",17);
+        check(Boolean.FALSE.equals(Stacks.item(renamed).get("nameOnly")),"additional NBT");
+        check(Planner.rename(renamed,"").func_77978_p().func_74762_e("other")==17,"keep additional NBT");
+        boolean found=false;
+        for(gregtech.api.util.GTRecipe.RecipeAssemblyLine line:gregtech.api.util.GTRecipe.RecipeAssemblyLine.sAssemblylineRecipes) {
+            if(line.mOutput==null || line.mInputs.length<4) continue;
+            Arguments quick=(Arguments)Proxy.newProxyInstance(Check.class.getClassLoader(),new Class[]{Arguments.class},
+                (o,m,v)->{if(m.getName().equals("count")) return 5;
+                    if(m.getName().equals("checkBoolean")) return true;
+                    return v[1];});
+            Object[] entries=(Object[])Recipes.lookup(AEApi.instance().storage().createItemStack(line.mOutput),quick).get("entries");
+            for(Object e:entries) if(Boolean.TRUE.equals(value(e,"assembly"))) {
+                Object[] cells=(Object[])value(e,"inputs");
+                int slot=0;
+                for(Object cell:cells) if("item".equals(value(cell,"type"))) {
+                    int next=((Number)value(cell,"slot")).intValue();
+                    check(next>slot,"line bus order");slot=next;
+                }
+                check(slot>0 && ((Object[])value(e,"outputs")).length==1,"consumed slots and yield");
+                found=true;break;
+            }
+            if(found) break;
+        }
+        check(found,"real Assembly Line registry");
     }
     static void tableTest(Component comp,Context ctx,ItemStack iron,ItemStack gold) throws Exception {
         TableRecipes.build();
@@ -183,6 +218,19 @@ public class Check {
         check(value(comp.invoke("getTableChoices",ctx,target,3.0,1.0,1.0,1.0)[0],"done").equals(true),"ore last page");
         ItemStack tagged=out.func_77946_l().func_151001_c("different");
         check(((Object[])TableRecipes.lookup(AEApi.instance().storage().createItemStack(tagged),defaults,false).get("entries")).length==0,"NBT mismatch");
+        ItemStack[] grid=new ItemStack[81];grid[0]=iron;grid[80]=gold;
+        check(TableRecipes.register(new fox.spiteful.avaritia.crafting.ExtremeShapedRecipe(9,9,grid,out),true),"extreme shaped");
+        check(TableRecipes.register(new fox.spiteful.avaritia.crafting.ExtremeShapelessRecipe(out,Arrays.asList(iron,gold)),true),"extreme shapeless");
+        check(TableRecipes.register(new fox.spiteful.avaritia.crafting.ExtremeShapedOreRecipe(out,"XY",'X',iron,'Y',gold),true),"extreme ore");
+        check(((Object[])TableRecipes.lookup(key,defaults,false).get("entries")).length==4,"legacy lookup");
+        Arguments dire=(Arguments)Proxy.newProxyInstance(Check.class.getClassLoader(),new Class[]{Arguments.class},
+            (o,m,v)->{if(m.getName().equals("count")) return 4;
+                if(m.getName().equals("checkBoolean")) return true;
+                return v[1];});
+        entries=(Object[])TableRecipes.lookup(key,dire,false).get("entries");
+        check(entries.length==7 && Boolean.TRUE.equals(value(entries[4],"dire")),"dire lookup");
+        check(Boolean.FALSE.equals(value(entries[4],"crafting")) && Boolean.FALSE.equals(value(entries[5],"shaped")),"dire type");
+        check(value(((Object[])value(entries[4],"inputs"))[1],"slot").equals(81),"bottom right dire slot");
         System.out.println("PLANNER TEST layouts, ore choices, NBT and paging passed");
     }
 }

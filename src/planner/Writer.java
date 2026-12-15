@@ -201,7 +201,7 @@ public final class Writer extends ManagedEnvironment {
         boolean write=a.checkBoolean(0),craft=a.checkBoolean(1);
         String label=a.checkString(2);
         int no=a.checkInteger(3),ni=a.count()-4-no;
-        if(no<1 || no>32 || ni<1 || ni>(craft?9:64) || label.length()>80 || label.chars().anyMatch(Character::isISOControl))
+        if(no<1 || no>32 || ni<1 || ni>(craft?9:81) || label.length()>80 || label.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("invalid pattern size or label");
         IAEStack<?>[] out=new IAEStack<?>[no],in=new IAEStack<?>[craft?9:ni];
         for(int i=4;i<a.count();i++) {

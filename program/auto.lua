@@ -1,4 +1,4 @@
--- AutoPattern 0.6.4 for OC Craft Planner 0.6.4 and GTNH 2.9.1
+-- AutoPattern 0.7.0 for OC Craft Planner 0.7.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -33,17 +33,18 @@ local function help()
   print("slot=1 output=1 request=auto|interface|network|sample")
   print("form=cast|metal heat=ebf|molten cool=split|direct")
   print("gas=xenon includegas=true lubricant=false multiply=1 choices=4")
-  print("quiet (use placeholders instead of prompting) root (one level)")
+  print("alias=Assline (case-sensitive prefix for repeated line inputs)")
+  print("quiet (skip ambiguous choices) root (one level)")
   print("addr=main source=reader chest=writer (address prefixes)")
   print("Read an offline full Interface. Use an empty staging")
   print("chest with AE2 blanks. Connect main grid separately.")
 end
 if cmd~="plasma" and cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
 local opt={slot=1,output=1,form="metal",heat="ebf",cool="direct",choices=4,max=4096,
-  addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",prefer="",quiet=false,root=false}
+  addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",alias="Assline",prefer="",quiet=false,root=false}
 local path="/home/.auto-pattern.cfg"
-local keys={"form","heat","cool","gas","choices","quiet","root","includegas","lubricant","multiply","prefer","slot","output","max","addr","chest","request","source"}
-local labels={"Metal parts","Blast route","Cooling","Preferred gas","Prompt up to","Ambiguous recipes","Scope","Include blast gas","Include lubricant","Batch multiplier","Other priorities","Request slot","Output slot","Graph limit","ME address","Chest address","Request mode","Reader address"}
+local keys={"form","heat","cool","gas","choices","quiet","root","includegas","lubricant","multiply","prefer","slot","output","max","addr","chest","request","source","alias"}
+local labels={"Metal parts","Blast route","Cooling","Preferred gas","Prompt up to","Ambiguous recipes","Scope","Include blast gas","Include lubricant","Batch multiplier","Other priorities","Request slot","Output slot","Graph limit","ME address","Chest address","Request mode","Reader address","Line name prefix"}
 local options={
   request={"auto","interface","network","sample"},
   form={"cast","metal"},heat={"ebf","molten"},cool={"split","direct"},
@@ -62,6 +63,8 @@ local function parse(k,v)
     if n and n%1==0 and n>0 and n<=cap then return n end
   elseif k=="addr" or k=="chest" or k=="source" then
     if #v<=36 and v:match("^[%x%-]*$") then return v end
+  elseif k=="alias" then
+    if #v<=40 and v:match("%S") and not v:find("%c") then return v end
   elseif k=="prefer" then
     if #v<180 and v:match("^[%w%._,%-]*$") then return v end
   elseif options[k] then
@@ -108,17 +111,18 @@ local function display(k)
   if k=="root" then return opt.root and "Requested pattern only" or "Recursive" end
   if type(opt[k])=="boolean" then return opt[k] and "Yes" or "No" end
   if opt[k]=="" then return (k=="addr" or k=="chest" or k=="source") and "Auto-detect" or "No preference" end
+  if k=="alias" then return opt[k] end
   return desc[opt[k]] or tostring(opt[k])
 end
 local function settings()
   local term=require("term")
   local msg="Select a number to edit."
-  local page=1
+  local page,total=1,math.ceil(#keys/9)
   while true do
     term.clear()
-    print("AUTO PATTERN  /  Settings "..page.."/2")
+    print("AUTO PATTERN  /  Settings "..page.."/"..total)
     print("----------------------------------------------")
-    for i=(page-1)*9+1,page*9 do
+    for i=(page-1)*9+1,math.min(#keys,page*9) do
       print(string.format("%2d  %-18s %s",i,labels[i],display(keys[i])))
     end
     print("----------------------------------------------")
@@ -129,7 +133,7 @@ local function settings()
     local a=(io.read() or "q"):lower()
     local k=keys[tonumber(a)]
     msg="Enter a setting number, S, D or Q."
-    if a=="n" then page=3-page;msg="Select a number to edit."
+    if a=="n" then page=page%total+1;msg="Select a number to edit."
     elseif a=="q" then print("Changes discarded.");return
     elseif a=="s" then saveSettings();print("Saved. Run auto preview or auto apply.");return
     elseif a=="d" then for id,v in pairs(defaults) do opt[id]=v end;msg="Defaults loaded. Press S to save."
@@ -149,9 +153,11 @@ local function settings()
           print("Enter keeps current. - clears. S saves on menu.")
         end
         local hint=({choices="1-10",max="1-16384",multiply="positive integer",slot="1-512",output="1-64"})[k] or "Enter clears"
+        if k=="alias" then hint="e.g. Assline" end
         if k=="prefer" then hint="E/M/P or comma list" end
         io.write(labels[tonumber(a)].." ("..hint.."): ")
-        local v=(io.read() or ""):lower():gsub("%s+","")
+        local v=io.read() or ""
+        if k~="alias" then v=v:lower():gsub("%s+","") end
         if k=="prefer" then
           local order=({e={"extruder"},m={"macerator","packager"},p={"packager","macerator"}})[v]
           if order then
@@ -221,14 +227,14 @@ for i=baseCmd and (baseCmd=="remove" and 4 or 3) or 2,#args do
     if k=="slot" then importSlot=parse("slot",v) end
   end
   if args[i]=="quiet" or args[i]=="root" then opt[args[i]]=true
-  elseif k then opt[k]=parse(k,v:lower())
+  elseif k then opt[k]=parse(k,k=="alias" and v or v:lower())
   else error("Unknown option "..args[i],0) end
 end
 local function name(s)
   return (s.label and s.label~="" and s.label) or (s.name..(s.damage and ":"..s.damage or ""))
 end
 local function key(s)
-  return table.concat({s.type or "item",s.name,tostring(s.damage or 0),s.tag or ""},"\0")
+  return table.concat({s.type or "item",s.name,tostring(s.damage or 0),s.tag or (s.nameOnly and s.customName and "name:"..s.customName) or ""},"\0")
 end
 -- Store exact stack keys, never user-facing names or quantities as identity.
 local basePath="/home/.auto-pattern-bases"
@@ -271,7 +277,7 @@ local function saveBases()
 end
 local function identifiable(s)
   return s.name and s.name~="" and s.damage~=32767 and not s.wildcard
-    and (not s.hasTag or s.tag) and not (s.type=="fluid" and (s.tag or s.hasTag))
+    and (not s.hasTag or s.tag or s.nameOnly and s.customName) and not (s.type=="fluid" and (s.tag or s.hasTag))
 end
 local function baseLabel(s)
   local id=s.type=="fluid" and "fluid "..s.name or s.name..":"..(s.damage or 0)
@@ -471,7 +477,7 @@ local function pages(fn,x,fnRow,production)
   local offset=0
   repeat
     local p
-    if production then p=assert(fn(x,offset,16,true)) else p=assert(fn(x,offset,16)) end
+    if production then p=assert(fn(x,offset,16,true,true)) else p=assert(fn(x,offset,16,true)) end
     for _,r in ipairs(p.entries) do fnRow(r) end
     if p.done then return true end
     assert(p.next>offset,"Recipe page stalled")
@@ -558,10 +564,10 @@ local function group(t,r,x)
   for _,s in ipairs(r.inputs) do
     local kind=variant(r,s)
     if kind then r[kind]=s.name
-    else parts[#parts+1]=key(s)..":"..s.size..":"..(r.crafting and s.slot or 0) end
+    else parts[#parts+1]=key(s)..":"..s.size..":"..((r.crafting or r.dire) and s.slot or 0) end
   end
   local id=table.concat(parts,"\1")
-  if r.crafting then id=id..":"..r.recipe end
+  if r.crafting or r.dire then id=id..":"..r.recipe end
   local g=t[id]
   if not g then g={};t[id]=g end
   local choice=r.gas or r.cut or "base"
@@ -699,6 +705,8 @@ local function candidates(x,blastOnly)
   local f=form(x)
   local function accept(r)
     local m=machine(r)
+    if m=="assemblyline" then r.assembly=true end
+    if r.complete==false then return end
     if blastOnly and m~="blastfurnace" then return end
     local out=product(r,x)
     if not out or out.slot and out.slot~=1 or not r.outputs[1] then return end
@@ -753,6 +761,7 @@ local function candidates(x,blastOnly)
       and not f:match("^plate") and f~="ingot" and f~="ingotHot" then
     all=pages(me.getTableRecipes,x,accept) and all
     t,blocked=variants(groups)
+    if has(t,"dire_crafting") then t=by(t,"dire_crafting") end
   end
   if not all or count>256 then return {},"many recipes" end
   if #t==0 then return {},blocked and "gas above ceiling" or loop and "loop" or nil end
@@ -788,7 +797,7 @@ local function direct(r,x)
   return routes
 end
 local function tableInputs(x,r)
-  local result={}
+  local result,packed={},{}
   for _,s in ipairs(r.inputs) do
     if s.unresolved or not s.name then return end
     local chosen=s
@@ -804,8 +813,16 @@ local function tableInputs(x,r)
       if chosen==once or chosen==always then return chosen end
       if not chosen then return end
     end
-    if chosen.wildcard or chosen.hasContainer or chosen.hasTag and not chosen.tag then return end
-    chosen=copy(chosen,1);chosen.slot=s.slot;result[#result+1]=chosen
+    if chosen.hasContainer or not identifiable(chosen) then return end
+    -- Only Dire Crafting is sent to an external crafter as a processing pattern.
+    -- Preserve all 3x3 slots when AE2 itself will be crafting the item.
+    local id=key(chosen)
+    if r.dire and packed[id] then
+      packed[id].size=packed[id].size+1
+    else
+      chosen=copy(chosen,1);chosen.slot=s.slot;result[#result+1]=chosen
+      packed[id]=chosen
+    end
   end
   return result
 end
@@ -850,7 +867,54 @@ local function chooseCooling(x,normal,cooling)
     if a=="2" or a=="" or a=="n" then return normal end
   end
 end
+local function lineInputs(x,r)
+  local inputs=consumed(r)
+  local occupied,counts,aliases={},{},{}
+  for _,s in ipairs(inputs) do
+    if not identifiable(s) then return end
+    occupied[key(s)]=true
+  end
+  for i,s in ipairs(inputs) do
+    if s.type~="fluid" then
+      local id=key(s)
+      local n=counts[id] or 0
+      counts[id]=n+1
+      if n>0 then
+        local label=opt.alias..(n==1 and "" or tostring(n-1))
+        local alias=assert(me.renamedItem(s,label))
+        if not identifiable(alias) or alias.customName~=label or occupied[key(alias)] then
+          warn("Cannot distinguish "..label.." from another line input.")
+          return
+        end
+        occupied[key(alias)]=true
+        alias=copy(alias,s.size);alias.slot=s.slot;inputs[i]=alias
+        aliases[#aliases+1]="slot "..(s.slot or i).." "..name(s).." -> "..label
+      end
+    end
+  end
+  if cmd=="rules" then return inputs,false end
+  print("Assembly Line for "..name(x))
+  for _,msg in ipairs(aliases) do print(msg) end
+  while true do
+    io.write("N normal x1 [Enter], A advanced x"..opt.multiply..", Q abort: ")
+    local answer=io.read()
+    if not answer or answer:lower()=="q" then error("Cancelled before writing",0) end
+    answer=answer:lower()
+    if answer=="n" or answer=="" or answer=="normal" then return inputs,false end
+    if answer=="a" or answer=="advanced" then return inputs,true end
+  end
+end
 local function resolve(x,root)
+  -- Network/interface proxies were simulated before expansion. Only missing
+  -- item identities arrive here. A rename always consumes one original.
+  if x.named and x.type~="fluid" then
+    local base=assert(me.renamedItem(x,""))
+    if not identifiable(base) or base.named or base.name~=x.name or base.damage~=x.damage then
+      return placeholder(x,"check rename")
+    end
+    if visiting[key(base)] then return loopDraft(x) end
+    return {inputs={copy(base,1)},outputs={copy(x,1)},machine="rename",label=#name(x)<=60 and "Rename "..name(x) or "Rename"}
+  end
   local t,why,cooling=candidates(x)
   if cooling and #cooling>0 then
     t=chooseCooling(x,t,cooling)
@@ -887,21 +951,23 @@ local function resolve(x,root)
   if manualMachine(r) then return manual(manualMachine(r)) end
   if r.specialSlot then return manual("special slot") end
   if (out.chance or 10000)~=10000 or out.size<1 then return manual("check yield") end
-  local inputs
-  if r.crafting then inputs=tableInputs(x,r)
+  local inputs,advanced
+  if r.assembly then inputs,advanced=lineInputs(x,r)
+  elseif r.crafting or r.dire then inputs=tableInputs(x,r)
   else inputs=consumed(r) end
   if inputs==once or inputs==always then return inputs end
   if not inputs or #inputs==0 then return manual("check inputs") end
-  local factor=r.crafting and 1 or opt.multiply
+  local factor=(r.crafting or r.assembly and not advanced) and 1 or opt.multiply
   local scaled={}
   for _,s in ipairs(inputs) do
-    if (s.chance or 10000)~=10000 or s.damage==32767 or s.hasTag and not s.tag then return manual("check inputs") end
+    if (s.chance or 10000)~=10000 or not identifiable(s) then return manual("check inputs") end
     if visiting[key(s)] then return loopDraft(x) end
     if s.size>math.floor(2147483647/factor) then return manual("batch too large") end
     scaled[#scaled+1]=copy(s,s.size*factor)
   end
   if out.size>math.floor(2147483647/factor) then return manual("batch too large") end
   local label=r.suggestedLabel or "Crafting Table"
+  if r.assembly then label=advanced and "Advanced Assembly Line" or "Assembly Line" end
   if r.gas and not opt.includegas then label=label.." + "..r.gas end
   if r.cut=="lubricant" and not opt.lubricant then label=label.." + lubricant" end
   return {inputs=scaled,outputs={copy(out,out.size*factor)},label=label,machine=machine(r),crafting=r.crafting}
@@ -912,6 +978,9 @@ local function requestTarget()
   error("No such request output. Check slot= and output=.",0)
 end
 assert(me.checkDraft,"Install OC Craft Planner on the server first.")
+if not me.renamedItem then
+  warn("Update the server addon to 0.7.0 for Assembly Line, Dire Crafting and renames.")
+end
 local target,fingerprint,token=requestTarget()
 local mode=opt.request
 if mode=="auto" then mode=target.named and target.name=="minecraft:paper" and "interface" or "sample" end

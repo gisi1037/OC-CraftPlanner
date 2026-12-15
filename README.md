@@ -1,10 +1,10 @@
-# OC Craft Planner 0.6.4 with AutoPattern
+# OC Craft Planner 0.7.0 with AutoPattern
 
-For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
+For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
 ## Setup
 
-Install [OC-CraftPlanner-0.6.4.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.6.4.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
+Install [OC-CraftPlanner-0.7.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.7.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
 
 | Endpoint | Connection | Contents |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Updating from an earlier version.** The 0.6.4 Lua program handles machine priority and the Extruder shortcut on addons from 0.5.0 onward. Bulk chest import requires 0.6.0 or later. The AE2 refresh fix requires the 0.6.4 addon and a server restart.
+**Updating from an earlier version.** Replace the addon, restart the server and update the OpenOS script. Version 0.7.0 needs both pieces for Dire Crafting, Assembly Line slots and item renaming. Existing settings are preserved.
 
 AE2 can rebuild its pattern index while a plan is running. The addon compares the inputs of recipes reached by the loop check, including items that had no producer. Equivalent rebuilds, reordered providers and unrelated changes preserve the checked drafts. When dependencies actually change or a check expires, the script rechecks the drafts. It stops on a newly detected loop or after three unsuccessful retries. Review previously staged patterns before restarting an interrupted write.
 
@@ -26,7 +26,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-To install offline from the 0.6.4 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+To install offline from the 0.7.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -136,14 +136,39 @@ Quiet mode and `auto rules` honor saved choices and avoid unapproved plasma. To 
 
 A dust required to make its own ingot cannot be supplied by grinding that ingot. The planner also excludes same-material manufactured parts in that situation unless the input is a saved base resource.
 
+## Assembly Line and Advanced Assembly Line
+
+AutoPattern reads the GregTech Assembly Line registry, including the order and quantity of each item input and the recipe fluids. It leaves the research item and data stick out. Set up your data access and input buses separately.
+
+For each selected Assembly Line recipe in preview or apply, choose **N** or Enter for normal, **A** for advanced, or **Q** to cancel before staging. This question also appears in quiet mode. Preview answers are not saved. Normal always encodes one recipe, even when setting 10 is 64. Advanced scales every consumed quantity and the output by setting 10.
+
+| Four identical circuit slots | Normal | Advanced with multiply=64 |
+| --- | --- | --- |
+| First | 1 × Any ZPM Circuit | 64 × Any ZPM Circuit |
+| Second | 1 × Assline | 64 × Assline |
+| Third | 1 × Assline1 | 64 × Assline1 |
+| Fourth | 1 × Assline2 | 64 × Assline2 |
+
+Each repeated item starts its own sequence. A single slot with 32 items stays one slot. Fluid inputs keep their original identities. If a generated name would collide with another input of the same item, the planner leaves an EDIT draft. Change the case-sensitive prefix in **auto settings**, page 3, **19 Line name prefix**, then press **S**. To try another prefix for one run, use `auto preview alias=Line`. The generated names will be Line, Line1, Line2 and so on.
+
+## Renamed items
+
+When a missing item has a custom name, AutoPattern makes a one-for-one processing pattern from the original item to the exact named output. For example, a renamed dreamcraft:CircuitUIV called Assline2 consumes one Any UIV Circuit. Only the display name is removed from the input. Other readable NBT and damage are preserved. Simple custom names also work with raw OC NBT access disabled. Items with additional hidden data are skipped if they cannot be identified.
+
+Recursive mode checks AE2 for each required name and stages missing rename patterns before their parent. Requested-pattern-only mode skips dependencies. Named paper in auto mode still acts as an interface proxy. Use `request=sample` to request a paper rename itself. **Route the rename patterns to your naming setup.** AE2 processing patterns describe a conversion and need an external machine or automation to produce the named stack.
+
+## Dire Crafting
+
+With no eligible machine recipe, AutoPattern checks Avaritia's Extreme Crafting registry before using a vanilla grid. Shaped, shapeless and ore dictionary recipes up to 9 × 9 are supported. Each occupied square contributes one unit. The program combines identical items, scales the quantities and yield, and encodes an AE2 Ultimate processing pattern labeled Dire Crafting. It supports up to 81 distinct inputs and validates the AE2 stack list before staging. Set up the 9 × 9 layout on your external crafter. The pattern supplies ingredients only. Unresolved tools, ambiguous variants above the prompt limit, and unsafe container inputs need manual review.
+
 ## Selection rules
 
-* The defaults are metal forming, EBF, direct cooled ingots, xenon included, lubricant omitted, multiplication by one, and recursive planning. The request count controls simulation. The pattern multiplier controls the size of a processing recipe. It leaves crafting grids and manual drafts unscaled.
-* Prefer eligible machine recipes over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Exact grid results are checked before staging.
+* The defaults are metal forming, EBF, direct cooled ingots, xenon included, lubricant omitted, multiplication by one, and recursive planning. The request count controls simulation. The pattern multiplier controls the size of a processing recipe. Normal Assembly Line, renames, vanilla grids and manual drafts stay unscaled.
+* Prefer eligible machine recipes over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Vanilla 3 × 3 results are checked against the crafting manager before staging.
 * Use a wiremill when available. Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Plates use only bending or casting. Blocks prefer casting in casting mode and otherwise compression. Packagers qualify only for combining small or tiny dust piles. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
 * Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.
-* Only the primary target is encoded. The machine must have a destination for byproducts. Chemical reactors, chemical plants and fluid separation produce EDIT drafts. A single supported recipe is automatic, 2 to 4 choices prompt, and 5 or more create a placeholder by default. Use quiet to suppress prompts. Manual drafts use bedrock as the placeholder input. Never install them before replacing the input. Missing or unreadable outputs are skipped or reported.
+* Only the primary target is encoded. The machine must have a destination for byproducts. Chemical reactors, chemical plants and fluid separation produce EDIT drafts. A single supported recipe is automatic, 2 to 4 choices prompt, and 5 or more create a placeholder by default. Use quiet to suppress ambiguous recipe prompts. Manual drafts use bedrock as the placeholder input. Never install them before replacing the input. Missing or unreadable outputs are skipped or reported.
 * The fast planner returns only shortages to AutoPattern. Already craftable branches stop immediately. A second server-side dependency check examines exact AE2 inputs across registered alternatives and proposed recipes. Explicit cycles are reported and become placeholders. If even the placeholder would loop the row is skipped. Dynamic substitutions, externally changed patterns or manually edited drafts require separate review. The programmable graph limit defaults to 4096 distinct targets. Raise max to at most 16384 if needed. A single target with more than 256 candidate rows can become a placeholder to bound OC memory.
 
 Apply checks all drafts before requesting yes. Each successful write spends one blank and creates one encoded pattern in an empty slot or in the slot of the last blank in a stack. When full, move completed drafts to separate storage, top up blanks and press Enter. Do not install the patterns until the run finishes. If interrupted, earlier writes remain. Re-running without installing or setting aside existing drafts may duplicate patterns.
@@ -155,7 +180,9 @@ Apply checks all drafts before requesting yes. Each successful write spends one 
 * checkDraft(reset, 0, outputCount, ...stacks) checks the virtual dependency graph without editing patterns. Outputs precede inputs. Pass count zero to start or recheck an audit. The audit expires after five minutes of inactivity. A change to the dependencies it checked requires a fresh audit.
 * nextBasePattern(start, last) previews the next supported encoded stack in the inclusive chest range. wipeBasePattern(slot, token) requires the same computer, same slot and unchanged stack within ten minutes.
 * The chest provides patternCapacity and stagePattern. The bundled program uses stagePattern in validation mode first and rechecks the AE2 encoding before consuming a blank.
-* getGTRecipes now also includes vanilla furnace recipes. An optional fourth argument true filters ore and recycling routes before sending results to OC.
+* getGTRecipes includes vanilla furnace recipes and Assembly Line recipes. With the fourth argument true, quick mode filters ore and recycling routes. Pass a fifth argument true to include Assembly Line rows in quick mode. Each has assembly=true and ordered item slots.
+* renamedItem(stack, name) returns a copy with the supplied custom name. An empty string removes the name. It never edits an inventory. The script applies the original slot quantities separately.
+* getTableRecipes(stack, offset, limit, true) includes Dire Crafting rows with dire=true, crafting=false, and machine=dire_crafting. Use getTableChoices with the returned recipe number and 1-based slot, up to 81 for a shaped Dire grid.
 
 ## Verification scope
 
@@ -170,7 +197,7 @@ for addr, kind in c.list() do
 end
 ~~~
 
-In a Lua program keep the component variable in scope. At the interactive prompt, use global assignments across separate lines. Use the full address printed above. Methods use dot calls. A stack is a table with name and damage for items, or type="fluid" and the fluid registry name. Returned stacks can be passed back as queries. Hidden NBT is rejected. Tagged fluid lookups are unsupported.
+In a Lua program keep the component variable in scope. At the interactive prompt, use global assignments across separate lines. Use the full address printed above. Methods use dot calls. A stack is a table with name and damage for items, or type="fluid" and the fluid registry name. Returned stacks can be passed back as queries. Hidden NBT beyond a simple custom name is rejected. Tagged fluid lookups are unsupported.
 
 ~~~lua
 local me = c.proxy("ADDRESS")
@@ -215,8 +242,8 @@ repeat
 until page.done
 ~~~
 
-* getTableRecipes(stack, offset, limit) returns exact item, damage and NBT matches. It reads the server crafting manager at startup. The supported layouts are vanilla shaped and shapeless, Forge ore shaped and shapeless, and compatible subclasses including GregTech. Dynamic recipes without a fixed output, unrelated custom handlers and grids larger than 3 by 3 are skipped. Restart the server to rebuild after changing recipes.
-* Each entry has machine = "crafting_table", crafting = true, inputs, outputs, shaped, width, height, mirrored, handler and a recipe number. Use that number with the same output stack until the index is rebuilt. Each occupied square contributes one item. Shaped slots use the top-left of a 3 by 3 grid numbered 1 through 9 in row order. Blank squares are omitted. Shapeless slots are sequential and have no position requirement. The output size is the yield per craft.
+* getTableRecipes(stack, offset, limit) returns exact item, damage and NBT matches. It reads the server crafting manager at startup. The supported layouts are vanilla shaped and shapeless, Forge ore shaped and shapeless, and compatible subclasses including GregTech. Dynamic recipes without a fixed output, unrelated custom handlers and grids larger than 3 by 3 are skipped by default. Pass true as the fourth argument to also search Avaritia. Restart the server to rebuild after changing recipes.
+* Each ordinary entry has machine = "crafting_table", crafting = true, inputs, outputs, shaped, width, height, mirrored, handler and a recipe number. Use that number with the same output stack until the index is rebuilt. Each occupied square contributes one item. Shaped slots use the top-left of a 3 by 3 grid numbered 1 through 9 in row order. Blank squares are omitted. Shapeless slots are sequential and have no position requirement. The output size is the yield per craft.
 * getTableChoices(stack, recipe, slot, offset, limit) returns all registered variants for one occupied square in pages. The representative on the input is one possible choice. Choose one variant per slot. Do not sum alternatives. A wildcard damage value (32767) requires selecting a concrete item. The list does not expand wildcard variants.
 * Skip incomplete rows. An unresolved input can indicate an empty ore dictionary list. Review flagged rows for alternate ingredients, wildcard damage, NBT, container returns or special subclass behavior. hasContainer means the item reports a crafting remainder. It does not guarantee that a tool survives or that the same item comes back. Keep tools and buckets in the crafting grid. Recipe handlers can apply extra conditions or change output NBT at craft time, so verify a chosen layout before encoding it.
 

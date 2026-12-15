@@ -35,7 +35,9 @@ final class Stacks {
         Object name=t.get("name");
         if(!(name instanceof String)) throw new IllegalArgumentException("need registry name");
         boolean fluid="fluid".equals(t.get("type")) || t.containsKey("amount");
-        if(Boolean.TRUE.equals(t.get("hasTag")) && t.get("tag")==null)
+        boolean nameOnly=!fluid && t.get("tag")==null && Boolean.TRUE.equals(t.get("nameOnly"))
+            && t.get("customName") instanceof String;
+        if(Boolean.TRUE.equals(t.get("hasTag")) && t.get("tag")==null && !nameOnly)
             throw new IllegalArgumentException("missing NBT data");
         if(fluid) {
             FluidStack f=FluidRegistry.getFluidStack((String)name,1);
@@ -47,6 +49,12 @@ final class Stacks {
         if(s==null || s.func_77973_b()==null || !name.equals(Item.field_150901_e.func_148750_c(s.func_77973_b())))
             throw new IllegalArgumentException("unknown item");
         if(t.containsKey("tag") && s.func_77978_p()==null) throw new IllegalArgumentException("invalid NBT");
+        if(nameOnly) {
+            String display=(String)t.get("customName");
+            if(display.isEmpty() || display.length()>256 || display.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException("invalid custom name");
+            s=Planner.rename(s,display);
+        }
         s.field_77994_a=1;
         return AEApi.instance().storage().createItemStack(s);
     }
@@ -68,8 +76,14 @@ final class Stacks {
             java.util.regex.Matcher match=FORM.matcher(ore);
             if(match.matches()) {form=match.group(1);material=match.group(2);break;}
         }
-        return tag(map("type","item","label",label,"form",form,"material",material,"hotIngot","ingotHot".equals(form),"named",s.func_82837_s(),"name",Item.field_150901_e.func_148750_c(s.func_77973_b()),
+        Map<String,Object> row=tag(map("type","item","label",label,"form",form,"material",material,"hotIngot","ingotHot".equals(form),"named",s.func_82837_s(),"name",Item.field_150901_e.func_148750_c(s.func_77973_b()),
             "damage",s.func_77960_j(),"size",s.field_77994_a),s.func_77978_p());
+        if(s.func_82837_s()) {
+            row.put("customName",s.func_77978_p().func_74775_l("display").func_74779_i("Name"));
+            // A display name alone is losslessly reconstructible without exposing raw NBT.
+            row.put("nameOnly",Planner.rename(s,"").func_77978_p()==null);
+        }
+        return row;
     }
     static Map<String,Object> fluid(FluidStack s) {
         return tag(map("type","fluid","name",s.getFluid().getName(),"size",s.amount),s.tag);

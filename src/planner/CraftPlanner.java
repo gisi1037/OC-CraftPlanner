@@ -10,8 +10,8 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
-@Mod(modid="occraftplanner", name="OC Craft Planner", version="0.6.4",
-     dependencies="required-after:appliedenergistics2;required-after:OpenComputers;required-after:gregtech",
+@Mod(modid="occraftplanner", name="OC Craft Planner", version="0.7.0",
+     dependencies="required-after:appliedenergistics2;required-after:OpenComputers;required-after:gregtech;required-after:Avaritia",
      acceptableRemoteVersions="*")
 public final class CraftPlanner implements SidedBlock {
     @Mod.EventHandler public void init(FMLInitializationEvent event) { Driver.add(this); }

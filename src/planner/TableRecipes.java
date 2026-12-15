@@ -3,6 +3,7 @@ package planner;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import java.lang.reflect.Field;
+import fox.spiteful.avaritia.crafting.*;
 import java.util.*;
 import li.cil.oc.api.machine.Arguments;
 import net.minecraft.item.ItemStack;
@@ -16,7 +17,7 @@ final class TableRecipes {
     private final ItemStack output;
     private final Object[] cells;
     private final int width,height;
-    private final boolean mirrored,custom;
+    private final boolean mirrored,custom,dire;
     private final String handler;
 
     static void clear() { index.clear(); }
@@ -31,17 +32,31 @@ final class TableRecipes {
                 if(unsupported++<5) System.err.println("[OC Craft Planner] Skipping "+entry.getClass()+": "+ex);
             }
         }
+        int extreme=0;
+        for(IRecipe entry:ExtremeCraftingManager.getInstance().getRecipeList()) {
+            try {
+                if(register(entry,true)) extreme++; else unsupported++;
+            } catch(ReflectiveOperationException | RuntimeException ex) {
+                if(unsupported++<5) System.err.println("[OC Craft Planner] Skipping "+entry.getClass()+": "+ex);
+            }
+        }
+        System.out.println("[OC Craft Planner] Indexed "+extreme+" Dire Crafting recipes.");
         System.out.println("[OC Craft Planner] Indexed "+count+" table recipes for "+index.size()
             +" item/damage keys. Skipped "+unsupported+" special or unsupported recipes.");
     }
     static boolean register(IRecipe r) throws ReflectiveOperationException {
-        if(!(r instanceof ShapedRecipes || r instanceof ShapelessRecipes
+        return register(r,false);
+    }
+    static boolean register(IRecipe r,boolean dire) throws ReflectiveOperationException {
+        if(!(dire && (r instanceof ExtremeShapedRecipe || r instanceof ExtremeShapedOreRecipe
+            || r instanceof ExtremeShapelessRecipe) || r instanceof ShapedRecipes || r instanceof ShapelessRecipes
             || r instanceof ShapedOreRecipe || r instanceof ShapelessOreRecipe)) return false;
         ItemStack out=r.func_77571_b();
         if(out==null || out.func_77973_b()==null || out.field_77994_a<=0) return false;
-        TableRecipes row=new TableRecipes(r,out);
-        if(row.cells==null || row.cells.length==0 || row.cells.length>9) return false;
-        if(row.width!=0 && (row.width<1 || row.width>3 || row.height<1 || row.height>3
+        TableRecipes row=new TableRecipes(r,out,dire);
+        int grid=dire?9:3;
+        if(row.cells==null || row.cells.length==0 || row.cells.length>grid*grid) return false;
+        if(row.width!=0 && (row.width<1 || row.width>grid || row.height<1 || row.height>grid
             || row.width*row.height!=row.cells.length)) return false;
         boolean occupied=false;
         for(Object cell:row.cells) if(cell!=null) {
@@ -64,12 +79,24 @@ final class TableRecipes {
         }
         throw new NoSuchFieldException(base.getName()+"."+names[0]);
     }
-    private TableRecipes(IRecipe r,ItemStack out) throws ReflectiveOperationException {
+    private TableRecipes(IRecipe r,ItemStack out,boolean dire) throws ReflectiveOperationException {
+        this.dire=dire;
         output=out;
         handler=r.getClass().getName();
         custom=r.getClass()!=ShapedRecipes.class && r.getClass()!=ShapelessRecipes.class
             && r.getClass()!=ShapedOreRecipe.class && r.getClass()!=ShapelessOreRecipe.class;
-        if(r instanceof ShapedOreRecipe) {
+        if(r instanceof ExtremeShapedOreRecipe) {
+            ExtremeShapedOreRecipe ore=(ExtremeShapedOreRecipe)r;
+            cells=ore.getInput(); width=ore.width; height=ore.height;
+            mirrored=(Boolean)read(ExtremeShapedOreRecipe.class,r,"mirrored");
+        } else if(r instanceof ExtremeShapedRecipe) {
+            ExtremeShapedRecipe shape=(ExtremeShapedRecipe)r;
+            cells=shape.recipeItems; width=shape.recipeWidth; height=shape.recipeHeight;
+            mirrored=true;
+        } else if(r instanceof ExtremeShapelessRecipe) {
+            cells=((ExtremeShapelessRecipe)r).recipeItems.toArray();
+            width=height=0; mirrored=false;
+        } else if(r instanceof ShapedOreRecipe) {
             cells=((ShapedOreRecipe)r).getInput();
             width=(Integer)read(ShapedOreRecipe.class,r,"width");
             height=(Integer)read(ShapedOreRecipe.class,r,"height");
@@ -87,7 +114,7 @@ final class TableRecipes {
             mirrored=false;
         }
     }
-    private int slot(int i) { return 1+(width==0?i:i/width*3+i%width); }
+    private int slot(int i) { return 1+(width==0?i:i/width*(dire?9:3)+i%width); }
     private List<?> choices(int i) {
         return cells[i] instanceof List ? (List<?>)cells[i] : Collections.singletonList(cells[i]);
     }
@@ -137,7 +164,8 @@ final class TableRecipes {
             row.put("choices",variants.size());
             inputs.add(row);
         }
-        return map("recipe",id,"machine","crafting_table","crafting",true,"shaped",width!=0,
+        return map("recipe",id,"machine",dire?"dire_crafting":"crafting_table","crafting",!dire,
+            "dire",dire,"suggestedLabel",dire?"Dire Crafting":"Crafting Table","shaped",width!=0,
             "width",width,"height",height,"mirrored",mirrored,"handler",handler,"complete",complete,
             "requiresReview",review,"inputs",inputs.toArray(),"outputs",new Object[]{item(output)});
     }
@@ -164,10 +192,11 @@ final class TableRecipes {
             }
             throw new IllegalArgumentException("empty or invalid slot");
         }
+        boolean includeDire=a.count()>3 && a.checkBoolean(3);
         int n=offset(a,1,rows.size()),limit=limit(a,2);
         while(n<rows.size() && page.size()<limit) {
             TableRecipes row=rows.get(n++);
-            if(matches(row,target)) page.add(row.describe(n));
+            if((!row.dire || includeDire) && matches(row,target)) page.add(row.describe(n));
         }
         return map("entries",page.toArray(),"next",n,"done",n==rows.size());
     }
