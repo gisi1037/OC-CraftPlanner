@@ -1,4 +1,4 @@
-# OC Craft Planner 0.6.0 with AutoPattern 0.6.1
+# OC Craft Planner 0.6.0 with AutoPattern 0.6.2
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Compatibility.** The 0.6.1 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
+**Compatibility.** The 0.6.2 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
 
 With an Internet Card, run this at the OpenOS shell. The -f flag replaces the installed script. Saved settings live in a separate file.
 
@@ -24,7 +24,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-For the updated dust priorities, use the command above or copy program/auto.lua directly. To install the older bundled script offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+For the updated dust priorities and plasma cooling, use the command above or copy program/auto.lua directly. To install the older bundled script offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -106,6 +106,12 @@ Run `auto settings`, select **11. Other priorities**, enter **M**, then **S** to
 A direct dust request or a shortage from a proxy now prefers a registered Macerator recipe consuming the same material's ingot over small or tiny piles, even with an empty preference. For example, Radox Polymer Pulp uses the Radox Polymer Ingot when available. Mixers still win for alloys. Explicit Packager-first ordering overrides the ingot preference. Macerator in the list enables other non-ore grinding recipes and continues through dust dependencies. Otherwise ordinary base dusts still stop recursion. Saved bases always stop planning.
 
 The planner prints the effective dust order at startup. It excludes ore inputs, secondary products, chance-only maceration and recipes that feed back into the current dependency chain. If the ingot already needs the pulp, the planner will not use it to make that pulp.
+
+### Plasma cooling
+
+For molten Fermium, the planner prefers a registered Vacuum Freezer recipe from Fermium plasma ahead of fluid extraction and Godforge processing. Both cooling settings use the fluid recipe directly. The batch multiplier scales its actual input and output amounts. This also works when molten Fermium is a missing dependency. If the server supplies no eligible recipe, the planner reports that and checks the other sources.
+
+Other molten materials keep the selected blast route by default. Add `vacuumfreezer` to setting 11 to prefer matching plasma cooling for those materials too. For a temporary test use `auto preview prefer=vacuumfreezer,macerator,packager`. A dust required to make its own ingot cannot be supplied by grinding that ingot. The planner also excludes same-material manufactured parts in that situation unless the input is a saved base resource.
 
 ## Selection rules
 

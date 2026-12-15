@@ -1,4 +1,4 @@
--- AutoPattern 0.6.1 for OC Craft Planner 0.6.0 and GTNH 2.9.1
+-- AutoPattern 0.6.2 for OC Craft Planner 0.6.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -588,6 +588,20 @@ local function dustRank(m,ingot)
     if macerate then return 4 end
   end
 end
+-- GT registers plasma-cell cooling and its fluid equivalent. Only the
+-- fluid-to-fluid variant is usable here. Keep the recipe's actual amounts.
+local preferPlasma=(","..opt.prefer..","):find(",vacuumfreezer,",1,true)~=nil
+local function plasmaFeed(r,x)
+  if machine(r)~="vacuumfreezer" or r.specialSlot then return false end
+  local material=x.name:match("^molten%.(.+)$")
+  if not material then return false end
+  local input=consumed(r)
+  local s=input[1]
+  local out=product(r,x)
+  return #input==1 and s.type=="fluid" and s.name=="plasma."..material
+    and identifiable(s) and s.size>0 and (s.chance or 10000)==10000
+    and out.size>0 and (out.chance or 10000)==10000
+end
 local function prioritize(t,x)
   local f=form(x)
   if has(t,"wiremill") then return by(t,"wiremill") end
@@ -609,9 +623,20 @@ local function prioritize(t,x)
     if has(t,"fluidsolidifier") then return by(t,"fluidsolidifier") end
   end
   if x.type=="fluid" then
+    local cooling=only(t,function(r)return plasmaFeed(r,x) end)
+    if x.name=="molten.fermium" or preferPlasma then
+      if #cooling>0 then
+        print("Vacuum Freezer: "..consumed(cooling[1])[1].name.." -> "..x.name)
+        return cooling
+      end
+      if x.name=="molten.fermium" then
+        print("No eligible plasma.fermium cooling recipe. Checking other sources.")
+      end
+    end
     if opt.heat=="molten" and has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
     if has(t,"fluidextractor") then return by(t,"fluidextractor") end
     if has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
+    if #cooling>0 then return cooling end
   end
   if f=="ingot" or f=="ingotHot" or has(t,"vacuumfreezer") then
     if opt.heat=="molten" and has(t,"fluidsolidifier") and (has(t,"vacuumfreezer") or has(t,"blastfurnace")) then
@@ -670,11 +695,23 @@ local function candidates(x,blastOnly)
     count=count+1
   end
   local all=pages(me.getGTRecipes,x,accept,true)
-  if f=="dust" and bestDust==5 and (macerate or cmd=="rules" or ingotLoop) then
-    print(name(x)..(ingotLoop and ": ingot would loop back to this dust." or
-      ": no eligible Macerator recipe returned. Using Packager."))
-  end
   local t,blocked=variants(groups)
+  if ingotLoop and bestDust~=1 then
+    print(name(x)..": ingot would loop back to this dust.")
+    -- If this dust feeds its own ingot, a rod or block made from that
+    -- material is not an independent source unless explicitly supplied.
+    t=only(t,function(r)
+      if machine(r)~="macerator" then return true end
+      for _,s in ipairs(consumed(r)) do
+        local part=form(s)
+        if s.material==x.material and part~="" and part~="gem" and part~="crystal"
+            and not bases[key(s)] then return false end
+      end
+      return true
+    end)
+  elseif f=="dust" and bestDust==5 and (macerate or cmd=="rules") then
+    print(name(x)..": no eligible Macerator recipe returned. Using Packager.")
+  end
   if not blastOnly and f~="dust" and x.type~="fluid" and not has(t,"assembler") and not has(t,"wiremill")
       and not f:match("^plate") and f~="ingot" and f~="ingotHot" then
     all=pages(me.getTableRecipes,x,accept) and all
@@ -731,7 +768,8 @@ local function resolve(x,root)
     return placeholder(x,why or "unresolved")
   end
   if not root and form(x)=="dust" and not macerate and not has(t,"mixer") then return end
-  if not root and x.type=="fluid" and not has(t,"fog_molten") and not has(t,"fluidextractor") then
+  if not root and x.type=="fluid" and not has(t,"fog_molten") and not has(t,"fluidextractor")
+      and not plasmaFeed(t[1],x) then
     local manual=false
     for _,r in ipairs(t) do if manualMachine(r) then manual=true end end
     if not manual then return end
@@ -744,7 +782,7 @@ local function resolve(x,root)
   local r=choose(t)
   if r==once or r==always then return r end
   if not r then return placeholder(x,#t.." choices") end
-  if machine(r)=="vacuumfreezer" and opt.cool=="direct" then
+  if x.type~="fluid" and machine(r)=="vacuumfreezer" and opt.cool=="direct" then
     local routes,reason=direct(r,x)
     if not routes then return placeholder(x,reason or "check direct cooling") end
     r=choose(routes)

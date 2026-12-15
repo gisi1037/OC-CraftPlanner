@@ -430,6 +430,54 @@ do
  input={"d","s"};auto("settings")
  log("Radox pulp, saved priorities, scaled proxy, scrap, mixer and loop safety passed")
 end
+-- A freezer's fluid recipe is independent of the hot-ingot shortcut.
+do
+ local metal=fluid("molten.fermium",1000)
+ local plasma=fluid("plasma.fermium",1000)
+ local bar=item("fermium-ingot");bar.form="ingot";bar.material="Fermium"
+ local powder=item("fermium-dust");powder.form="dust";powder.material="Fermium"
+ local function process(id,src,dst)
+   local r=recipe(id,"x","y");r.inputs={clone(src)};r.outputs={clone(dst)};return r
+ end
+ local freeze=process("vacuumfreezer",plasma,metal)
+ local extract=process("fluidextractor",bar,fluid(metal.name,144))
+ local function scrap(f,n)
+   local src=item("fermium-"..f);src.material="Fermium";src.form=f
+   local r=process("macerator",src,powder);r.outputs[1].size=n;return r
+ end
+ known={};short=nil;target=metal
+ fixtures={[metal.name]={extract,freeze},[bar.name]={process("furnace",powder,bar)},
+    [powder.name]={scrap("block",9),process("macerator",bar,powder),scrap("stickLong",1)}}
+ local function checkFreeze(r,n)
+   assert(r and r.label=="vacuumfreezer","Expected Fermium plasma, got "..tostring(r and r.label))
+   assert(#r.stacks==2 and r.stacks[1].name==metal.name and r.stacks[2].name==plasma.name)
+   assert(r.stacks[1].size==n and r.stacks[2].size==n)
+ end
+ checkFreeze(run("cool=direct","heat=ebf","multiply=64"),64000)
+ checkFreeze(run("cool=split","heat=molten"),1000)
+ target=item("drone");fixtures.drone={process("assembler",metal,target)}
+ input={"yes"};output={};auto("apply","prefer=macerator,packager","cool=direct")
+ assert(#output==2 and output[2].label=="assembler");checkFreeze(output[1],1000)
+ target=item("network-proxy");short={name="proxy",list={clone(metal)}};short.list[1].missing=144
+ input={"yes"};output={};auto("apply","request=network","multiply=64","prefer=macerator,packager")
+ assert(#output==1);checkFreeze(output[1],64000)
+ short=nil;target=metal;blocked=plasma.name
+ assert(run().label:find("LOOP"));blocked=nil
+ freeze.inputs[1].name="plasma.other"
+ assert(run().label=="fluidextractor")
+ fixtures[metal.name]={extract}
+ assert(run().label=="fluidextractor")
+ input={"yes"};output={};auto("apply","prefer=macerator,packager")
+ assert(#output==3 and output[1].label:find("LOOP") and output[2].label=="furnace")
+ target=powder
+ assert(run("prefer=macerator,packager").stacks[2].name==bar.name)
+ target=fluid("molten.iron",144)
+ fixtures[target.name]={process("vacuumfreezer",fluid("plasma.iron"),fluid(target.name)),
+    process("fluidextractor",extract.inputs[1],target)}
+ assert(run().label=="fluidextractor")
+ assert(run("prefer=vacuumfreezer").label=="vacuumfreezer")
+ log("Fermium plasma cooling, x64 proxy, child fluid, missing route, recycling and cycle checks passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()
