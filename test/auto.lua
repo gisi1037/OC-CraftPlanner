@@ -174,6 +174,35 @@ assert(run().label=="extruder" and run("form=cast").label=="fluidsolidifier")
 setRoutes("lathe");assert(run().label=="lathe")
 target.form="plate";setRoutes("hammer","metalbender","fluidsolidifier")
 assert(run().label=="metalbender" and run("form=cast").label=="fluidsolidifier")
+do
+ -- The 0.8.0 addon splits plateSuperdenseInfinity at "plate".
+ target.material="SuperdenseInfinity"
+ setRoutes("compressor")
+ local plates=fixtures.part[1].inputs[1]
+ plates.form,plates.material,plates.size="plate","Infinity",64
+ local draft=run("multiply=64")
+ assert(draft.label=="compressor" and draft.stacks[1].size==64 and draft.stacks[2].size==4096)
+ assert(run("form=cast").label=="compressor")
+ setRoutes("neutroniumcompressor")
+ assert(run().label=="neutroniumcompressor")
+ setRoutes("compressor","neutroniumcompressor","fluidsolidifier")
+ assert(run().label=="compressor" and run("form=cast").label=="fluidsolidifier")
+ target.material="SuperdenseProtoHalkonite"
+ setRoutes("vacuumfreezer")
+ fixtures.part[1].inputs[1].form="plate"
+ fixtures.part[1].inputs[1].material="SuperdenseHotProtoHalkonite"
+ assert(run("cool=direct").label=="vacuumfreezer")
+ target.form,target.material="plateSuperdense","Hexanite"
+ setRoutes("fluidsolidifier")
+ assert(run().label=="fluidsolidifier")
+ target.form,target.material="plate","Infinity"
+ setRoutes("compressor")
+ assert(run().stacks[2].name=="minecraft:bedrock")
+ target.form,target.material="plateDense",nil
+ setRoutes("compressor","metalbender")
+ assert(run("form=cast").label=="metalbender")
+ log("Superdense plate compression, batch sizing, special routes and ordinary plate rules passed")
+end
 target.form="block";setRoutes("packager","compressor","fluidsolidifier")
 assert(run().label=="compressor" and run("form=cast").label=="fluidsolidifier")
 target.form="wireGt01";setRoutes("extruder","wiremill","fluidsolidifier")

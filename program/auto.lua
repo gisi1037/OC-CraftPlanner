@@ -1,4 +1,4 @@
--- AutoPattern 0.8.1 for OC Craft Planner 0.8.0 and GTNH 2.9.1
+-- AutoPattern 0.8.2 for OC Craft Planner 0.8.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -724,6 +724,14 @@ end
 local function prioritize(t,x)
   local f=form(x)
   if has(t,"wiremill") then return by(t,"wiremill") end
+  -- 0.8.0 splits plateSuperdenseX into plate + SuperdenseX. Match the
+  -- ore dictionary fields so translated or renamed items work too.
+  if f=="plateSuperdense" or f=="plate" and (x.material or ""):match("^Superdense[A-Z0-9]") then
+    if opt.form=="cast" and has(t,"fluidsolidifier") then return by(t,"fluidsolidifier") end
+    for _,id in ipairs({"compressor","neutroniumcompressor","fluidsolidifier","vacuumfreezer"}) do
+      if has(t,id) then return by(t,id) end
+    end
+  end
   if f:match("^plate") then
     local m=opt.form=="metal" and "metalbender" or "fluidsolidifier"
     local alt=opt.form=="metal" and "fluidsolidifier" or "metalbender"

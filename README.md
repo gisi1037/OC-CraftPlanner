@@ -1,4 +1,4 @@
-# OC Craft Planner 0.8.0 with AutoPattern 0.8.1
+# OC Craft Planner 0.8.0 with AutoPattern 0.8.2
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Already on addon 0.8.0?** Use the wget command below to install AutoPattern 0.8.1. The heat capacitor and cable fixes are in Lua. Existing settings are preserved.
+**Already on addon 0.8.0?** Use the wget command below to install AutoPattern 0.8.2. The superdense plate, heat capacitor and cable fixes are in Lua. Existing settings are preserved.
 
 **Older addons.** Replace the addon, restart the server, run reboot in OpenOS to refresh cached adapter methods and then update the script.
 
@@ -28,7 +28,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-For an offline install of 0.8.1, copy program/auto.lua from the repository to /bin/auto.lua. The original 0.8.0 JAR bundles the older 0.8.0 script. To install that bundled version, type lua at the OpenOS prompt and run the following line.
+For an offline install of 0.8.2, copy program/auto.lua from the repository to /bin/auto.lua. The original 0.8.0 JAR bundles the older 0.8.0 script. To install that bundled version, type lua at the OpenOS prompt and run the following line.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -198,7 +198,8 @@ With no eligible machine recipe, AutoPattern checks Avaritia's Extreme Crafting 
 
 * The defaults are metal forming, EBF, direct cooled ingots, xenon included, lubricant omitted, multiplication by one, and recursive planning. The request count controls simulation. The pattern multiplier controls the size of a processing recipe. Normal Assembly Line, renames, vanilla grids and manual drafts stay unscaled.
 * Prefer eligible machine recipes over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Vanilla 3 × 3 results are checked against the crafting manager before staging.
-* Use a wiremill when available. Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Plates use only bending or casting. Blocks prefer casting in casting mode and otherwise compression. Packagers qualify only for combining small or tiny dust piles. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
+* Use a wiremill when available. Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Blocks prefer casting in casting mode and otherwise compression. Packagers qualify only for combining small or tiny dust piles. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
+* Ordinary and dense plates use bending or casting. Superdense plates normally use 64 regular plates in a compressor. Casting mode still prefers an available Fluid Solidifier recipe. Special recipes such as Hexanite casting and Proto-Halkonite cooling use the inputs registered by GregTech.
 * Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.
 * Only the primary target is encoded. The machine must have a destination for byproducts. Chemical reactors, chemical plants and fluid separation produce EDIT drafts. A single supported recipe is automatic, 2 to 4 choices prompt, and 5 or more create a placeholder by default. Use quiet to suppress ambiguous recipe prompts. Manual drafts use bedrock as the placeholder input. Never install them before replacing the input. Missing or unreadable outputs are skipped or reported.
