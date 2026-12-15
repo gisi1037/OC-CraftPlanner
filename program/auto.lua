@@ -1,4 +1,4 @@
--- AutoPattern 0.8.3 for OC Craft Planner 0.8.1 and GTNH 2.9.1
+-- AutoPattern 0.8.4 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -721,9 +721,13 @@ end
 local function hotCooling(r)
   return machine(r)=="vacuumfreezer" and contains(r,"ingotHot")
 end
+local multiPlate={plateDouble=true,plateTriple=true,plateQuadruple=true,plateQuintuple=true,plateDense=true}
+local function preferIngots(routes)
+  return selectIf(routes,function(r)return contains(r,"ingot") end)
+end
 local function prioritize(t,x)
   local f=form(x)
-  if has(t,"wiremill") then return by(t,"wiremill") end
+  if has(t,"wiremill") then return preferIngots(by(t,"wiremill")) end
   -- 0.8.0 splits plateSuperdenseX into plate + SuperdenseX. Match the
   -- ore dictionary fields so translated or renamed items work too.
   if f=="plateSuperdense" or f=="plate" and (x.material or ""):match("^Superdense[A-Z0-9]") then
@@ -735,7 +739,10 @@ local function prioritize(t,x)
   if f:match("^plate") then
     local m=opt.form=="metal" and "metalbender" or "fluidsolidifier"
     local alt=opt.form=="metal" and "fluidsolidifier" or "metalbender"
-    return by(t,has(t,m) and m or alt)
+    local chosen=has(t,m) and m or alt
+    local routes=by(t,chosen)
+    if chosen=="metalbender" and multiPlate[f] then return preferIngots(routes) end
+    return routes
   end
   if f=="stick" or f=="stickLong" then
     local m=opt.form=="metal" and "extruder" or "fluidsolidifier"

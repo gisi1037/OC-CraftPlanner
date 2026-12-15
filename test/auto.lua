@@ -207,6 +207,41 @@ target.form="block";setRoutes("packager","compressor","fluidsolidifier")
 assert(run().label=="compressor" and run("form=cast").label=="fluidsolidifier")
 target.form="wireGt01";setRoutes("extruder","wiremill","fluidsolidifier")
 assert(run("form=cast").label=="wiremill")
+do
+ local function route(m,feed,count,yield)
+   local r=recipe(m,feed.."Copper","part")
+   r.inputs[1].form,r.inputs[1].size=feed,count
+   r.inputs[2]={name="circuit",damage=count,size=0,reusable=true}
+   r.outputs[1].size=yield
+   return r
+ end
+ local wire=route("wiremill","ingot",1,2)
+ local rod=route("wiremill","stick",1,1)
+ local cast=recipe("fluidsolidifier","molten","part")
+ fixtures.part={rod,cast,wire}
+ local draft=run("form=cast","multiply=64")
+ assert(draft.label=="wiremill" and #draft.stacks==2 and draft.stacks[1].size==128)
+ assert(draft.stacks[2].name=="ingotCopper" and draft.stacks[2].size==64)
+ target.form="wireFine";fixtures.part={wire,rod}
+ assert(run().stacks[2].name=="ingotCopper")
+ fixtures.part={rod,cast}
+ assert(run("form=cast").stacks[2].name=="stickCopper")
+ for suffix,n in pairs({Double=2,Triple=3,Quadruple=4,Quintuple=5,Dense=9}) do
+   target.form="plate"..suffix
+   local ingots=route("metalbender","ingot",n,1)
+   local plates=route("metalbender","plate",n,1)
+   fixtures.part={plates,ingots,cast}
+   draft=run("form=metal","multiply=64")
+   assert(draft.label=="metalbender" and draft.stacks[2].name=="ingotCopper")
+   assert(#draft.stacks==2 and draft.stacks[2].size==64*n and draft.stacks[1].size==64)
+   assert(run("form=cast").label=="fluidsolidifier")
+   fixtures.part={ingots,plates}
+   assert(run("form=cast").stacks[2].name=="ingotCopper")
+   fixtures.part={plates}
+   assert(run().stacks[2].name=="plateCopper")
+ end
+ log("Wiremill and 2x through 5x and dense plate bender ingots, yields, casting and fallback passed")
+end
 target.form="dust";setRoutes("packager","mixer","macerator")
 fixtures.part[1].inputs[1].form="dustSmall"
 assert(run().label=="mixer")
