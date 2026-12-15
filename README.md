@@ -1,4 +1,4 @@
-# OC Craft Planner 0.6.0 with AutoPattern 0.6.2
+# OC Craft Planner 0.6.0 with AutoPattern 0.6.3
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Compatibility.** The 0.6.2 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
+**Compatibility.** The 0.6.3 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
 
 With an Internet Card, run this at the OpenOS shell. The -f flag replaces the installed script. Saved settings live in a separate file.
 
@@ -109,9 +109,22 @@ The planner prints the effective dust order at startup. It excludes ore inputs, 
 
 ### Plasma cooling
 
-For molten Fermium, the planner prefers a registered Vacuum Freezer recipe from Fermium plasma ahead of fluid extraction and Godforge processing. Both cooling settings use the fluid recipe directly. The batch multiplier scales its actual input and output amounts. This also works when molten Fermium is a missing dependency. If the server supplies no eligible recipe, the planner reports that and checks the other sources.
+When the server offers a matching plasma-to-molten recipe, AutoPattern asks before selecting it. For example, for molten Fermium it can show the Vacuum Freezer using Fermium plasma alongside the Fluid Extractor using Fermium ingots. The prompt shows the unscaled recipe. Your multiplier still applies. Direct hot-ingot cooling does not change the plasma recipe.
 
-Other molten materials keep the selected blast route by default. Add `vacuumfreezer` to setting 11 to prefer matching plasma cooling for those materials too. For a temporary test use `auto preview prefer=vacuumfreezer,macerator,packager`. A dust required to make its own ingot cannot be supplied by grinding that ingot. The planner also excludes same-material manufactured parts in that situation unless the input is a saved base resource.
+| Input | Action |
+| --- | --- |
+| `1` | Use plasma for this run. |
+| `2` or Enter | Use the regular route for this run. Skip the output if there is no alternative. |
+| `A` | Use plasma whenever this material has a matching recipe. |
+| `N` | Avoid plasma for this material. |
+| `B` or `R` | Treat the molten output as a base this run or remember it as a base. |
+| `Q` | Abort planning. |
+
+A and N save immediately on this computer, including during preview. Run `auto plasma list` to see those choices. Run `auto plasma remove 1` to forget entry 1 and restore its prompt. Each choice is scoped to the exact molten fluid ID and stored in /home/.auto-pattern-plasma. A saved base takes precedence.
+
+Quiet mode and `auto rules` honor saved choices and avoid unapproved plasma. To get prompts when setting 6 is quiet, use `auto apply quiet=false`. Neither a general machine preference nor having only one recipe grants permission to select plasma. AutoPattern cannot change recipes already installed in AE2.
+
+A dust required to make its own ingot cannot be supplied by grinding that ingot. The planner also excludes same-material manufactured parts in that situation unless the input is a saved base resource.
 
 ## Selection rules
 

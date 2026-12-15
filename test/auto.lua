@@ -453,16 +453,29 @@ do
    assert(#r.stacks==2 and r.stacks[1].name==metal.name and r.stacks[2].name==plasma.name)
    assert(r.stacks[1].size==n and r.stacks[2].size==n)
  end
- checkFreeze(run("cool=direct","heat=ebf","multiply=64"),64000)
- checkFreeze(run("cool=split","heat=molten"),1000)
+ local savedSettings=config[path]
+ local decisions="/home/.auto-pattern-plasma"
+ local function prompt(answer,...)
+   input={answer,"yes"};output={};auto("apply","root",...)
+   assert(#output<=1);return output[1]
+ end
+ assert(run("prefer=vacuumfreezer").label=="fluidextractor") -- quiet
+ checkFreeze(prompt("1","cool=direct","heat=ebf","multiply=64"),64000)
+ checkFreeze(prompt("1","cool=split","heat=molten"),1000)
+ assert(prompt("2").label=="fluidextractor" and not config[decisions])
+ assert(prompt("").label=="fluidextractor" and not config[decisions])
+ assert(not prompt("b") and not config[decisions])
+ assert(not pcall(prompt,"q") and #output==0)
+ input={};auto("rules");assert(not config[decisions])
  target=item("drone");fixtures.drone={process("assembler",metal,target)}
- input={"yes"};output={};auto("apply","prefer=macerator,packager","cool=direct")
+ input={"1","yes"};output={};auto("apply","prefer=macerator,packager","cool=direct")
  assert(#output==2 and output[2].label=="assembler");checkFreeze(output[1],1000)
  target=item("network-proxy");short={name="proxy",list={clone(metal)}};short.list[1].missing=144
- input={"yes"};output={};auto("apply","request=network","multiply=64","prefer=macerator,packager")
+ input={"A","yes"};output={};auto("apply","request=network","multiply=64","prefer=macerator,packager")
  assert(#output==1);checkFreeze(output[1],64000)
- short=nil;target=metal;blocked=plasma.name
- assert(run().label:find("LOOP"));blocked=nil
+ assert(config[path]==savedSettings and config[decisions]:find("molten.fermium=allow",1,true))
+ short=nil;target=metal;checkFreeze(run(),1000)
+ blocked=plasma.name;assert(run().label:find("LOOP"));blocked=nil
  freeze.inputs[1].name="plasma.other"
  assert(run().label=="fluidextractor")
  fixtures[metal.name]={extract}
@@ -472,10 +485,21 @@ do
  target=powder
  assert(run("prefer=macerator,packager").stacks[2].name==bar.name)
  target=fluid("molten.iron",144)
- fixtures[target.name]={process("vacuumfreezer",fluid("plasma.iron"),fluid(target.name)),
-    process("fluidextractor",extract.inputs[1],target)}
+ local iron=process("vacuumfreezer",fluid("plasma.iron"),fluid(target.name))
+ fixtures[target.name]={iron,process("fluidextractor",extract.inputs[1],target)}
  assert(run().label=="fluidextractor")
- assert(run("prefer=vacuumfreezer").label=="vacuumfreezer")
+ assert(prompt("N","prefer=vacuumfreezer").label=="fluidextractor")
+ assert(config[decisions]:find("molten.iron=avoid",1,true))
+ input={"yes"};output={};auto("apply","root");assert(output[1].label=="fluidextractor")
+ fixtures[target.name]={iron}
+ input={};output={};auto("apply","root","quiet","prefer=vacuumfreezer");assert(#output==0)
+ auto("plasma","list");auto("plasma","remove","2")
+ assert(not config[decisions]:find("iron") and config[decisions]:find("fermium"))
+ assert(not prompt("2"))
+ assert(prompt("1").label=="vacuumfreezer")
+ input={};output={};auto("apply","root","quiet");assert(#output==0)
+ auto("plasma","remove","1");assert(config[decisions]=="")
+ log("Plasma prompt, default avoid, quiet, per-fluid allow/avoid, reset and plasma-only route passed")
  log("Fermium plasma cooling, x64 proxy, child fluid, missing route, recycling and cycle checks passed")
 end
 -- Install from the same string the addon returns, validate and restore backup.

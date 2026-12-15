@@ -1,4 +1,4 @@
--- AutoPattern 0.6.2 for OC Craft Planner 0.6.0 and GTNH 2.9.1
+-- AutoPattern 0.6.3 for OC Craft Planner 0.6.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -28,6 +28,7 @@ if cmd=="install" then
 end
 local function help()
   print("auto setup | settings | list | preview | apply | rules")
+  print("auto plasma list | remove N  (remembered cooling choices)")
   print("auto base list | add | remove N | import [slot=N]")
   print("slot=1 output=1 request=auto|interface|network|sample")
   print("form=cast|metal heat=ebf|molten cool=split|direct")
@@ -37,7 +38,7 @@ local function help()
   print("Read an offline full Interface. Use an empty staging")
   print("chest with AE2 blanks. Connect main grid separately.")
 end
-if cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
+if cmd~="plasma" and cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
 local opt={slot=1,output=1,form="metal",heat="ebf",cool="direct",choices=4,max=4096,
   addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",prefer="",quiet=false,root=false}
 local path="/home/.auto-pattern.cfg"
@@ -122,7 +123,7 @@ local function settings()
     end
     print("----------------------------------------------")
     print("N Next   S Save   D Defaults   Q Discard")
-    print("Use auto base for saved base resources.")
+    print("Saved choices: auto base / auto plasma")
     print(msg)
     io.write("> ")
     local a=(io.read() or "q"):lower()
@@ -170,6 +171,44 @@ local function settings()
 end
 loadSettings()
 if cmd=="settings" then settings();return end
+
+-- Keep per-fluid decisions separate so remembering one never saves CLI overrides.
+local plasmaPath="/home/.auto-pattern-plasma"
+local plasmaChoices={}
+local function readPlasma()
+  local fs=require("filesystem")
+  if not fs.exists(plasmaPath) then return end
+  local file=assert(io.open(plasmaPath,"r"))
+  for line in file:lines() do
+    local id,choice=line:match("^(molten%.[%w._%-]+)=(%a+)$")
+    if id and (choice=="allow" or choice=="avoid") then plasmaChoices[id]=choice end
+  end
+  file:close()
+end
+local function plasmaIds()
+  local ids={}
+  for id in pairs(plasmaChoices) do ids[#ids+1]=id end
+  table.sort(ids)
+  return ids
+end
+local function savePlasma()
+  local lines={}
+  for _,id in ipairs(plasmaIds()) do lines[#lines+1]=id.."="..plasmaChoices[id].."\n" end
+  saveFile(plasmaPath,table.concat(lines))
+end
+if cmd=="plasma" or cmd=="preview" or cmd=="apply" or cmd=="rules" then readPlasma() end
+if cmd=="plasma" then
+  local ids=plasmaIds()
+  if args[2]=="remove" then
+    local id=assert(ids[tonumber(args[3]) or 0],"Use auto plasma remove N with a number from auto plasma list.")
+    plasmaChoices[id]=nil;savePlasma()
+    print("Forgot "..id..". Will ask again.")
+  elseif not args[2] or args[2]=="list" then
+    for i,id in ipairs(ids) do print(i..") "..id.." - "..plasmaChoices[id].." plasma") end
+    print(#ids.." saved. Use auto plasma remove N to ask again.")
+  else print("Use auto plasma list or auto plasma remove N.") end
+  return
+end
 
 local baseCmd=cmd=="base" and (args[2] or "list")
 local importSlot
@@ -588,19 +627,25 @@ local function dustRank(m,ingot)
     if macerate then return 4 end
   end
 end
--- GT registers plasma-cell cooling and its fluid equivalent. Only the
--- fluid-to-fluid variant is usable here. Keep the recipe's actual amounts.
-local preferPlasma=(","..opt.prefer..","):find(",vacuumfreezer,",1,true)~=nil
-local function plasmaFeed(r,x)
-  if machine(r)~="vacuumfreezer" or r.specialSlot then return false end
-  local material=x.name:match("^molten%.(.+)$")
-  if not material then return false end
-  local input=consumed(r)
-  local s=input[1]
-  local out=product(r,x)
-  return #input==1 and s.type=="fluid" and s.name=="plasma."..material
-    and identifiable(s) and s.size>0 and (s.chance or 10000)==10000
-    and out.size>0 and (out.chance or 10000)==10000
+-- Classify direct cooling separately from recipes that use plasma as an
+-- additive. A malformed cooling recipe cannot bypass the prompt as a fallback.
+local function coolingRoute(r,x,material)
+  local inputs=consumed(r)
+  for _,s in ipairs(inputs) do
+    if s.type=="fluid" and s.name:match("^plasma%.") then
+      local matches=s.name=="plasma."..material
+      if #inputs==1 then
+        local out=product(r,x)
+        if matches and not r.specialSlot and identifiable(s) and s.size>0
+            and (s.chance or 10000)==10000 and out.size>0 and (out.chance or 10000)==10000 then
+          return "plasma"
+        end
+        return "invalid"
+      end
+      if matches or machine(r)=="vacuumfreezer" then return "invalid" end
+    end
+  end
+  return "normal"
 end
 local function prioritize(t,x)
   local f=form(x)
@@ -623,20 +668,9 @@ local function prioritize(t,x)
     if has(t,"fluidsolidifier") then return by(t,"fluidsolidifier") end
   end
   if x.type=="fluid" then
-    local cooling=only(t,function(r)return plasmaFeed(r,x) end)
-    if x.name=="molten.fermium" or preferPlasma then
-      if #cooling>0 then
-        print("Vacuum Freezer: "..consumed(cooling[1])[1].name.." -> "..x.name)
-        return cooling
-      end
-      if x.name=="molten.fermium" then
-        print("No eligible plasma.fermium cooling recipe. Checking other sources.")
-      end
-    end
     if opt.heat=="molten" and has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
     if has(t,"fluidextractor") then return by(t,"fluidextractor") end
     if has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
-    if #cooling>0 then return cooling end
   end
   if f=="ingot" or f=="ingotHot" or has(t,"vacuumfreezer") then
     if opt.heat=="molten" and has(t,"fluidsolidifier") and (has(t,"vacuumfreezer") or has(t,"blastfurnace")) then
@@ -719,9 +753,21 @@ local function candidates(x,blastOnly)
   end
   if not all or count>256 then return {},"many recipes" end
   if #t==0 then return {},blocked and "gas above ceiling" or loop and "loop" or nil end
+  -- Separate plasma BEFORE machine preferences. It must never win as the
+  -- sole candidate or through the generic Vacuum Freezer fallback.
+  local cooling={}
+  local material=x.type=="fluid" and x.name:match("^molten%.(.+)$")
+  if material then
+    t=only(t,function(r)
+      local route=coolingRoute(r,x,material)
+      if route=="plasma" then cooling[#cooling+1]=r end
+      return route=="normal"
+    end)
+  end
   t=prioritize(t,x)
-  table.sort(t,function(a,b)return machine(a)..text(a.inputs)<machine(b)..text(b.inputs) end)
-  return t
+  local function order(a,b)return machine(a)..text(a.inputs)<machine(b)..text(b.inputs) end
+  table.sort(t,order);table.sort(cooling,order)
+  return t,nil,cooling
 end
 local function direct(r,x)
   local ins=consumed(r)
@@ -760,8 +806,54 @@ local function tableInputs(x,r)
   end
   return result
 end
+local function describeRecipe(r,x)
+  return (r.suggestedLabel or machine(r)).." | "..text(consumed(r)).." -> "..text({product(r,x)})
+end
+local function chooseCooling(x,normal,cooling)
+  local saved=plasmaChoices[x.name]
+  if saved or opt.quiet then
+    local use=saved=="allow"
+    local reason=use and "using saved plasma choice" or saved and "avoiding plasma (saved)" or "skipping plasma (quiet)"
+    print(x.name..": "..reason)
+    return use and cooling or normal
+  end
+  print("Use plasma for "..name(x).."? (per recipe)")
+  print("1) "..describeRecipe(cooling[1],x))
+  if #cooling>1 then print("   "..#cooling.." plasma variants available") end
+  if #normal==0 then print("2) No other route. Skip this output.")
+  elseif #normal==1 then print("2) "..describeRecipe(normal[1],x))
+  else print("2) Choose from "..#normal.." non-plasma recipes") end
+  print("A always use plasma / N never use plasma for "..name(x))
+  print("B base this run / R remember base / Q abort")
+  while true do
+    io.write("1 plasma, 2 avoid [Enter], A/N, B/R, Q: ")
+    local a=io.read()
+    if not a then error("Cancelled before writing",0) end
+    a=a:lower()
+    if a=="q" then error("Cancelled before writing",0) end
+    if a=="b" then return once end
+    if a=="r" then return always end
+    if a=="a" or a=="n" then
+      local old=plasmaChoices[x.name]
+      plasmaChoices[x.name]=a=="a" and "allow" or "avoid"
+      local ok,why=pcall(savePlasma)
+      if not ok then
+        plasmaChoices[x.name]=old
+        error("Cancelled before writing. Cannot save plasma choice: "..tostring(why),0)
+      end
+      print("Saved for "..x.name..". See auto plasma list.")
+    end
+    if a=="1" or a=="a" then return cooling end
+    if a=="2" or a=="" or a=="n" then return normal end
+  end
+end
 local function resolve(x,root)
-  local t,why=candidates(x)
+  local t,why,cooling=candidates(x)
+  if cooling and #cooling>0 then
+    t=chooseCooling(x,t,cooling)
+    if t==once or t==always then return t end
+    if #t==0 then return end
+  end
   if #t==0 then
     if why=="loop" then return loopDraft(x) end
     if not why and (form(x)=="dust" or x.type=="fluid" and not root) then return end
@@ -769,15 +861,13 @@ local function resolve(x,root)
   end
   if not root and form(x)=="dust" and not macerate and not has(t,"mixer") then return end
   if not root and x.type=="fluid" and not has(t,"fog_molten") and not has(t,"fluidextractor")
-      and not plasmaFeed(t[1],x) then
+      and t~=cooling then
     local manual=false
     for _,r in ipairs(t) do if manualMachine(r) then manual=true end end
     if not manual then return end
   end
   local function choose(opts)
-    return ask(opts,function(r)
-      return (r.suggestedLabel or machine(r)).." | "..text(consumed(r)).." -> "..text({product(r,x)})
-    end,x)
+    return ask(opts,function(r)return describeRecipe(r,x) end,x)
   end
   local r=choose(t)
   if r==once or r==always then return r end
