@@ -1,4 +1,4 @@
--- AutoPattern 0.8.4 for OC Craft Planner 0.8.1 and GTNH 2.9.1
+-- AutoPattern 0.8.5 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -808,6 +808,7 @@ local function candidates(x,blastOnly)
     local rank=f=="dust" and dustRank(m,ingot)
     if f=="dust" and not rank then return end
     if (f=="ingot" or f=="ingotHot") and (contains(r,"block") or contains(r,"nugget")) then loop=true;return end
+    if m=="unpackager" then return end
     if m=="fluidextractor" and x.type=="fluid" and not contains(r,"ingot") then return end
     for _,s in ipairs(r.inputs) do
       if ore(s) then return end

@@ -1,4 +1,4 @@
-# OC Craft Planner 0.8.1 with AutoPattern 0.8.4
+# OC Craft Planner 0.8.1 with AutoPattern 0.8.5
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.4. This Lua update adds the ingot preferences for wiremills and bending machines. The bundled installer still contains 0.8.3.
+**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.5. This Lua update excludes Unpackager recipes and retains the ingot preferences for wiremills and bending machines. The bundled installer still contains 0.8.3.
 
 **Upgrading from 0.8.0 or earlier?** Replace the addon, restart the server, run `reboot` in OpenOS and update AutoPattern. The fix for `AEEssentiaStack cannot be cast to IAEFluidStack` requires the 0.8.1 JAR. Existing settings are preserved.
 
@@ -201,7 +201,8 @@ With no eligible machine recipe, AutoPattern checks Avaritia's Extreme Crafting 
 * The defaults are metal forming, EBF, direct cooled ingots, xenon included, lubricant omitted, multiplication by one, and recursive planning. The request count controls simulation. The pattern multiplier controls the size of a processing recipe. Normal Assembly Line, renames, vanilla grids and manual drafts stay unscaled.
 * Prefer eligible machine recipes over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Vanilla 3 × 3 results are checked against the crafting manager before staging.
 * Prefer the wiremill in both forming modes. Within the wiremill, prefer ingots over rods, plates and other inputs. The bending machine also prefers ingots for double, triple, quadruple, quintuple and dense plates. Both machines keep other recipes available if no ingot recipe exists.
-* Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Blocks prefer casting in casting mode and otherwise compression. Packagers qualify only for combining small or tiny dust piles. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
+* Ignore Unpackager recipes even when listed in Other priorities. Packagers qualify only for combining small or tiny dust piles.
+* Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Blocks prefer casting in casting mode and otherwise compression. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
 * Ordinary and dense plates use bending or casting. Superdense plates normally use 64 regular plates in a compressor. Casting mode still prefers an available Fluid Solidifier recipe. Special recipes such as Hexanite casting and Proto-Halkonite cooling use the inputs registered by GregTech.
 * Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.

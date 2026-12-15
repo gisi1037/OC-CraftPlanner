@@ -251,6 +251,14 @@ assert(run().label=="furnace")
 setRoutes("unpackager");fixtures.part[1].inputs[1].form="block"
 assert(run().label:find("LOOP"))
 target.form=nil
+setRoutes("unpackager","assembler")
+assert(run("prefer=unpackager").label=="assembler")
+setRoutes("unpackager")
+assert(run().label=="EDIT - unresolved")
+fixtures.tablepart={{machine="crafting_table",crafting=true,recipe=1,inputs={item("stock")},outputs={item("part")},complete=true}}
+assert(run().craft)
+fixtures.tablepart=nil
+log("Unpackager exclusion, alternative machine, placeholder and crafting fallback passed")
 for _,m in ipairs({"distillery","distillationtower","fluidchemicaleactor","largechemicalreactor"}) do
  setRoutes(m);assert(run().stacks[2].name=="minecraft:bedrock")
 end
