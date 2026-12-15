@@ -1,10 +1,10 @@
-# OC Craft Planner 0.6.0 with AutoPattern 0.6.3
+# OC Craft Planner 0.6.4 with AutoPattern
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH and GT5U 5.09.54.275. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
 ## Setup
 
-Install [OC-CraftPlanner-0.6.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.6.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
+Install [OC-CraftPlanner-0.6.4.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.6.4.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
 
 | Endpoint | Connection | Contents |
 | --- | --- | --- |
@@ -16,7 +16,9 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Compatibility.** The 0.6.3 script works with the 0.5.0 addon for prompts, saved bases, reader additions and dust priorities. Bulk chest import and clearing require the 0.6.0 addon. If AE2 refreshes its pattern list or a draft check expires, AutoPattern rechecks all previously accepted drafts before continuing. Each check allows three retries. If a previous draft now creates a loop or the index keeps changing, the run stops. Review any already staged patterns before retrying.
+**Updating from an earlier version.** The 0.6.4 Lua program handles machine priority and the Extruder shortcut on addons from 0.5.0 onward. Bulk chest import requires 0.6.0 or later. The AE2 refresh fix requires the 0.6.4 addon and a server restart.
+
+AE2 can rebuild its pattern index while a plan is running. The addon compares the inputs of recipes reached by the loop check, including items that had no producer. Equivalent rebuilds, reordered providers and unrelated changes preserve the checked drafts. When dependencies actually change or a check expires, the script rechecks the drafts. It stops on a newly detected loop or after three unsuccessful retries. Review previously staged patterns before restarting an interrupted write.
 
 With an Internet Card, run this at the OpenOS shell. The -f flag replaces the installed script. Saved settings live in a separate file.
 
@@ -24,7 +26,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-For the updated dust priorities and plasma cooling, use the command above or copy program/auto.lua directly. To install the older bundled script offline with the 0.6.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+To install offline from the 0.6.4 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -99,6 +101,14 @@ The list is stored separately in /home/.auto-pattern-bases. Matching uses the re
 3. Type **wipe** to save the list and replace every listed pattern with a blank, including duplicates and already saved bases. Any other answer cancels. The original recipe information is lost. Inputs are ignored.
 4. Run `auto base list` to check the result. The list is saved and read back before any slot is cleared. Changed or expired previews are skipped. If interrupted, the list may include patterns still in the chest. Review those slots before repeating the import.
 
+### Component recipes
+
+The planner checks machine recipes first. It queries crafting grids only when no eligible machine candidate remains and the material rules allow a crafting grid. A machine that requires manual editing still produces an EDIT draft. Loop checks still apply.
+
+For Annealed Copper Bolts, open `auto settings`, enter `11`, enter `E` and then `S` to save. E moves Extruder to the front of Other priorities while preserving the rest of the list. This chooses the extruder over the cutting saw when both are available. One ingot produces eight bolts. The Extruder Shape stays in the machine. The specific rules for wire, plates, rods, blocks and casting are applied before Other priorities.
+
+For a one-run override use `auto preview prefer=extruder,macerator,packager`. A command-line list replaces the whole priority list for that run.
+
 ### Dust priorities
 
 Run `auto settings`, select **11. Other priorities**, enter **M**, then **S** to save. M moves Macerator ahead of Packager, P reverses them, and both preserve your other machine IDs. Enter keeps your current value. A dash clears it. You can also type the full comma-separated list. For one run use `auto preview prefer=macerator,packager`.
@@ -129,7 +139,7 @@ A dust required to make its own ingot cannot be supplied by grinding that ingot.
 ## Selection rules
 
 * The defaults are metal forming, EBF, direct cooled ingots, xenon included, lubricant omitted, multiplication by one, and recursive planning. The request count controls simulation. The pattern multiplier controls the size of a processing recipe. It leaves crafting grids and manual drafts unscaled.
-* Prefer the assembler over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Exact grid results are checked before staging.
+* Prefer eligible machine recipes over crafting grids. Use only GGFab single-use substitutes for supported crafting tools. If a tool cannot be safely replaced or a variant cannot be resolved, leave a manual pattern. Exact grid results are checked before staging.
 * Use a wiremill when available. Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Plates use only bending or casting. Blocks prefer casting in casting mode and otherwise compression. Packagers qualify only for combining small or tiny dust piles. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
 * Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.
@@ -142,7 +152,7 @@ Apply checks all drafts before requesting yes. Each successful write spends one 
 
 * plannerStatus() reports reader and online capability. patternRequest(slot) works offline and returns outputs, a fingerprint and a server-side token. Use simulateRequest(token, output, mode) from the main adapter in interface or network mode within two minutes. The token is superseded by a new read from that OC computer.
 * craftStatus(stack) reports total and emittable without sending full recipe descriptions. simulateCraft and simulateRequest always select AE2 fast mode. getCraftPlan(ticket, offset, limit, true) omits complete branches and pages only shortages. Use releaseCraftPlan when finished.
-* checkDraft(reset, 0, outputCount, ...stacks) checks the virtual dependency graph without editing patterns. Outputs precede inputs. Pass count zero to start or recheck an audit. The audit expires after five minutes of inactivity or a changed crafting index.
+* checkDraft(reset, 0, outputCount, ...stacks) checks the virtual dependency graph without editing patterns. Outputs precede inputs. Pass count zero to start or recheck an audit. The audit expires after five minutes of inactivity. A change to the dependencies it checked requires a fresh audit.
 * nextBasePattern(start, last) previews the next supported encoded stack in the inclusive chest range. wipeBasePattern(slot, token) requires the same computer, same slot and unchanged stack within ten minutes.
 * The chest provides patternCapacity and stagePattern. The bundled program uses stagePattern in validation mode first and rechecks the AE2 encoding before consuming a blank.
 * getGTRecipes now also includes vanilla furnace recipes. An optional fourth argument true filters ore and recycling routes before sending results to OC.

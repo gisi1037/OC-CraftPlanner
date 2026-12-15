@@ -502,6 +502,44 @@ do
  log("Plasma prompt, default avoid, quiet, per-fluid allow/avoid, reset and plasma-only route passed")
  log("Fermium plasma cooling, x64 proxy, child fluid, missing route, recycling and cycle checks passed")
 end
+-- Annealed Copper Bolt: hand saw, cutting saw and extruder.
+do
+ local saved=config[path]
+ local oldTables=me.getTableRecipes
+ target=item("annealed-bolt");target.form="bolt";known={};short=nil
+ local function bolt(id,source,yield)
+   local r=recipe(id,source,target.name)
+   r.outputs[1].size=yield
+   return r
+ end
+ local hand=bolt("crafting_table","rod",2)
+ hand.crafting=true;hand.recipe=4;hand.complete=true
+ hand.inputs[2]=item("single-use-saw");hand.inputs[2].slot=2
+ local cutter=bolt("cuttingsaw","rod",4)
+ cutter.inputs[2]=fluid("lubricant",5)
+ local press=bolt("extruder","ingot",8)
+ press.inputs[2]=item("bolt-shape",0);press.inputs[2].reusable=true
+ fixtures={[target.name]={cutter,press},["table"..target.name]={hand}}
+ local lookups=0
+ function me.getTableRecipes(...)lookups=lookups+1;return oldTables(...)end
+ input={"2","yes"};output={};auto("apply","root","choices=2")
+ assert(#output==1 and output[1].label=="extruder" and lookups==0,"Machine recipes must exclude the hand saw")
+ input={"11","macerator,packager,cuttingsaw,lathe","11","E","11","e","s"}
+ auto("settings")
+ assert(config[path]:find("prefer=extruder,macerator,packager,cuttingsaw,lathe"))
+ local result=run("multiply=64")
+ assert(result.label=="extruder" and #result.stacks==2 and result.stacks[1].size==512)
+ assert(result.stacks[2].name=="ingot" and result.stacks[2].size==64)
+ local cut=run("prefer=cuttingsaw,extruder")
+ assert(cut.label=="cuttingsaw + lubricant" and cut.stacks[1].size==4 and cut.stacks[2].name=="rod")
+ fixtures[target.name]={press}
+ assert(run("prefer=crafting_table").label=="extruder" and lookups==0)
+ fixtures[target.name]={}
+ local fallback=run("multiply=64")
+ assert(fallback.craft and fallback.stacks[1].size==2 and lookups==1)
+ me.getTableRecipes=oldTables;config[path]=saved
+ log("Bolt machine priority, E shortcut, x64 extrusion, cutting saw and grid-only fallback passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()

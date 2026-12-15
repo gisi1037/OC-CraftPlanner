@@ -39,7 +39,7 @@ public final class Planner extends ManagedEnvironment {
         if(++ticks<100) return;
         ticks=0;
         long now=System.nanoTime();
-        if(guard!=null && now-guardTime>TimeUnit.MINUTES.toNanos(5)) {guard=null;guardIndex=null;}
+        if(guard!=null && now-guardTime>TimeUnit.MINUTES.toNanos(5)) {guard=null;guardIndex=null;guardMarker=null;}
         if(snapshot!=null && now-lastScan>TimeUnit.MINUTES.toNanos(2)) snapshot=null;
         if(future!=null && future.isDone() && now-started>TimeUnit.MINUTES.toNanos(5)) release();
     }
@@ -306,27 +306,33 @@ public final class Planner extends ManagedEnvironment {
     private String guardOwner;
     private ImmutableMap<IAEStack<?>,ImmutableList<ICraftingPatternDetails>> guardIndex;
     private long guardTime;
+    private ItemStack guardMarker;
+    private static List<IAEStack<?>> dependencies(List<ICraftingPatternDetails> patterns,ItemStack marker) {
+        if(patterns==null) return Collections.emptyList();
+        List<IAEStack<?>> inputs=new ArrayList<>();
+        for(ICraftingPatternDetails p:patterns) {
+            if(marker!=null && RequestView.same(marker,p.getPattern())) continue;
+            for(IAEStack<?> s:p.getCondensedAEInputs()) if(s!=null && s.getStackSize()>0) inputs.add(s);
+        }
+        return inputs;
+    }
     @Callback(doc="function(reset:boolean, slot:number, outputCount:number, ...):boolean -- Reject cycles through installed or proposed patterns.")
     public Object[] checkDraft(Context c,Arguments a) {
         ICraftingGrid cg=crafting();
         ImmutableMap<IAEStack<?>,ImmutableList<ICraftingPatternDetails>> idx=cg.getCraftingMultiPatterns();
         if(a.checkBoolean(0)) {
-            ItemStack marker=a.checkInteger(1)==0?null:requestItem(a.checkInteger(1)).func_77946_l();
+            guardMarker=a.checkInteger(1)==0?null:requestItem(a.checkInteger(1)).func_77946_l();
             guardOwner=c.node().address();
             guardIndex=idx;
-            guard=new CycleGuard<>(key->{
-                List<ICraftingPatternDetails> patterns=idx.get(key);
-                if(patterns==null) return Collections.emptyList();
-                List<IAEStack<?>> inputs=new ArrayList<>();
-                for(ICraftingPatternDetails p:patterns) {
-                    if(marker!=null && RequestView.same(marker,p.getPattern())) continue;
-                    for(IAEStack<?> s:p.getCondensedAEInputs()) if(s!=null && s.getStackSize()>0) inputs.add(s);
-                }
-                return inputs;
-            });
+            guard=new CycleGuard<>(key->dependencies(idx.get(key),guardMarker));
         }
-        if(guard==null || idx!=guardIndex || !c.node().address().equals(guardOwner))
+        if(guard==null || !c.node().address().equals(guardOwner))
             throw new IllegalStateException("AE2 patterns changed, check again");
+        if(idx!=guardIndex) {
+            if(!guard.refresh(key->dependencies(idx.get(key),guardMarker)))
+                throw new IllegalStateException("AE2 patterns changed, check again");
+            guardIndex=idx;
+        }
         guardTime=System.nanoTime();
         int count=a.checkInteger(2);
         if(count==0 && a.count()==3) return ok(true);

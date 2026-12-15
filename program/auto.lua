@@ -1,4 +1,4 @@
--- AutoPattern 0.6.3 for OC Craft Planner 0.6.0 and GTNH 2.9.1
+-- AutoPattern 0.6.4 for OC Craft Planner 0.6.4 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -144,19 +144,21 @@ local function settings()
       else
         if k=="prefer" then
           print("Current: "..display("prefer"))
-          print("Example: macerator,packager")
+          print("E puts Extruder first, keeping other priorities.")
           print("M puts Macerator first. P puts Packager first.")
           print("Enter keeps current. - clears. S saves on menu.")
         end
         local hint=({choices="1-10",max="1-16384",multiply="positive integer",slot="1-512",output="1-64"})[k] or "Enter clears"
-        if k=="prefer" then hint="M/P or comma list" end
+        if k=="prefer" then hint="E/M/P or comma list" end
         io.write(labels[tonumber(a)].." ("..hint.."): ")
         local v=(io.read() or ""):lower():gsub("%s+","")
         if k=="prefer" then
-          if v=="m" or v=="p" then
-            local order={v=="m" and "macerator,packager" or "packager,macerator"}
+          local order=({e={"extruder"},m={"macerator","packager"},p={"packager","macerator"}})[v]
+          if order then
+            local moved={}
+            for _,id in ipairs(order) do moved[id]=true end
             for id in opt.prefer:gmatch("[^,]+") do
-              if id~="macerator" and id~="packager" then order[#order+1]=id end
+              if not moved[id] then order[#order+1]=id end
             end
             v=table.concat(order,",")
           elseif v=="" then v=opt.prefer
@@ -680,7 +682,6 @@ local function prioritize(t,x)
       if has(t,id) then return dustFeed(by(t,id),x) end
     end
   end
-  if has(t,"assembler") then t=only(t,function(r)return not r.crafting end) end
   if has(t,"fluidsolidifier") then
     if opt.form=="cast" then return by(t,"fluidsolidifier") end
     t=selectIf(t,function(r)return machine(r)~="fluidsolidifier" and not r.crafting end)
@@ -746,7 +747,9 @@ local function candidates(x,blastOnly)
   elseif f=="dust" and bestDust==5 and (macerate or cmd=="rules") then
     print(name(x)..": no eligible Macerator recipe returned. Using Packager.")
   end
-  if not blastOnly and f~="dust" and x.type~="fluid" and not has(t,"assembler") and not has(t,"wiremill")
+  -- A crafting grid is a fallback. Never mix it into machine choices or
+  -- let a large number of hand recipes consume the machine candidate limit.
+  if #t==0 and not blastOnly and f~="dust" and x.type~="fluid"
       and not f:match("^plate") and f~="ingot" and f~="ingotHot" then
     all=pages(me.getTableRecipes,x,accept) and all
     t,blocked=variants(groups)
