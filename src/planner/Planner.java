@@ -40,6 +40,7 @@ public final class Planner extends ManagedEnvironment {
         ticks=0;
         long now=System.nanoTime();
         if(guard!=null && now-guardTime>TimeUnit.MINUTES.toNanos(5)) {guard=null;guardIndex=null;guardMarker=null;}
+        if(chain!=null && now-chain.last>TimeUnit.MINUTES.toNanos(10)) chain=null;
         if(snapshot!=null && now-lastScan>TimeUnit.MINUTES.toNanos(2)) snapshot=null;
         if(future!=null && future.isDone() && now-started>TimeUnit.MINUTES.toNanos(5)) release();
     }
@@ -91,6 +92,13 @@ public final class Planner extends ManagedEnvironment {
     }
     @Callback(doc="function(token:string, output:number, mode:string):string -- Fast plan an exact interface or network proxy output with server-side NBT.")
     public Object[] simulateRequest(Context c,Arguments a) {
+        ICraftingPatternDetails marker=requestDetails(c,a);
+        IAEStack<?> output=requestOutput(marker,a);
+        String mode=a.checkString(2);
+        if(!mode.equals("interface") && !mode.equals("network")) throw new IllegalArgumentException("Choose interface or network");
+        return start(c,output.copy(),output.getStackSize(),marker,mode.equals("interface"));
+    }
+    private ICraftingPatternDetails requestDetails(Context c,Arguments a) {
         Request request=requests.get(c.node());
         if(request==null || !request.token.equals(a.checkString(0)) ||
            System.nanoTime()-request.created>TimeUnit.MINUTES.toNanos(2))
@@ -98,12 +106,96 @@ public final class Planner extends ManagedEnvironment {
         ICraftingPatternDetails marker=((ItemEncodedPattern)request.item.func_77973_b())
             .getPatternForItem(request.item.func_77946_l(),tile.func_145831_w());
         if(marker==null) throw new IllegalArgumentException("Cannot decode proxy pattern");
+        return marker;
+    }
+    private static IAEStack<?> requestOutput(ICraftingPatternDetails marker,Arguments a) {
         int i=a.checkInteger(1)-1;
-        String mode=a.checkString(2);
-        if(!mode.equals("interface") && !mode.equals("network")) throw new IllegalArgumentException("Choose interface or network");
         IAEStack<?>[] outputs=marker.getAEOutputs();
         if(i<0 || i>=outputs.length || outputs[i]==null) throw new IllegalArgumentException("Invalid output");
-        return start(c,outputs[i].copy(),outputs[i].getStackSize(),marker,mode.equals("interface"));
+        return outputs[i];
+    }
+
+    // Coverage never creates a crafting job, storage snapshot or real craft.
+    private ChainSession chain;
+    private static final class ChainSession {
+        final String id=UUID.randomUUID().toString(),owner;
+        final IGrid grid;
+        final ChainWalk<IAEStack<?>> walk;
+        final IAEStack<?> root;
+        final ICraftingPatternDetails local;
+        long last=System.nanoTime();
+        ChainSession(String owner,IGrid grid,int max,IAEStack<?> root,ICraftingPatternDetails local) {
+            this.owner=owner;this.grid=grid;this.root=root;this.local=local;
+            walk=new ChainWalk<>(max);
+            walk.add(root);
+        }
+        List<IAEStack<?>> inputs(IAEStack<?> key,ICraftingGrid cg,Map<IAEStack<?>,ImmutableList<ICraftingPatternDetails>> index) {
+            ICraftingPatternDetails recipe=null;
+            if(local!=null && root.equals(key)) recipe=local;
+            else {
+                if(cg.canEmitFor(key)) return Collections.emptyList();
+                List<ICraftingPatternDetails> options=index.get(key);
+                // Same precise first matching route as AE2 fast crafting.
+                if(options!=null) outer: for(ICraftingPatternDetails p:options) {
+                    for(IAEStack<?> out:p.getCondensedAEOutputs()) if(key.equals(out)) {recipe=p;break outer;}
+                }
+            }
+            if(recipe==null) return null;
+            List<IAEStack<?>> result=new ArrayList<>();
+            for(IAEStack<?> in:recipe.getCondensedAEInputs())
+                if(in!=null && in.getStackSize()>0) result.add(in);
+            return result;
+        }
+    }
+    private ChainSession currentChain(Context c,Arguments a) {
+        if(chain==null || !chain.id.equals(a.checkString(0)) || !chain.owner.equals(c.node().address()) || chain.grid!=grid())
+            throw new IllegalStateException("Complete chain expired or grid changed. Run again.");
+        chain.last=System.nanoTime();
+        return chain;
+    }
+    @Callback(doc="function(token:string, output:number, mode:string, max:number):string -- Check production coverage without using stock.")
+    public Object[] beginChain(Context c,Arguments a) {
+        ICraftingPatternDetails marker=requestDetails(c,a);
+        IAEStack<?> root=requestOutput(marker,a);
+        String mode=a.checkString(2);
+        if(!mode.equals("sample") && !mode.equals("interface") && !mode.equals("network"))
+            throw new IllegalArgumentException("invalid request mode");
+        if(mode.equals("network") && !crafting().getCraftingMultiPatterns().containsKey(root))
+            throw new IllegalArgumentException("No main-network pattern for this exact proxy output. Check mode and NBT.");
+        if(chain!=null && !chain.owner.equals(c.node().address()) && System.nanoTime()-chain.last<TimeUnit.SECONDS.toNanos(60))
+            throw new IllegalStateException("another computer is checking production");
+        chain=new ChainSession(c.node().address(),grid(),a.checkInteger(3),root,mode.equals("interface")?marker:null);
+        return ok(chain.id);
+    }
+    @Callback(doc="function(id:string, ...stacks):boolean -- Stop the coverage walk at supplied bases.")
+    public Object[] chainBases(Context c,Arguments a) {
+        ChainSession s=currentChain(c,a);
+        if(s.walk.count()!=0 || a.count()>65) throw new IllegalArgumentException("send bases before checking, up to 64 at a time");
+        for(int i=1;i<a.count();i++) s.walk.base(target(a,i));
+        return ok(true);
+    }
+    @Callback(doc="function(id:string[, ...inputs]):table -- Page unmatched outputs, optionally adding a new draft's inputs.")
+    public Object[] chainPage(Context c,Arguments a) {
+        ChainSession s=currentChain(c,a);
+        if(a.count()>82 || a.count()>1 && !s.walk.done()) throw new IllegalArgumentException("finish current page before adding inputs");
+        for(int i=1;i<a.count();i++) s.walk.add(target(a,i));
+        ICraftingGrid cg=crafting();
+        ImmutableMap<IAEStack<?>,ImmutableList<ICraftingPatternDetails>> index=cg.getCraftingMultiPatterns();
+        List<IAEStack<?>> gaps=s.walk.page(k->s.inputs(k,cg,index));
+        List<Object> rows=new ArrayList<>();
+        for(IAEStack<?> gap:gaps) rows.add(detail(gap));
+        Map<String,Object> result=map("missing",rows.toArray(),"done",s.walk.done(),"checked",s.walk.count());
+        if(s.walk.cycle()!=null) result.put("cycle",detail(s.walk.cycle()));
+        return ok(result);
+    }
+    @Callback(doc="function(id:string[, cancel:boolean]):boolean -- Recheck relevant dependencies and release this coverage walk.")
+    public Object[] endChain(Context c,Arguments a) {
+        ChainSession s=currentChain(c,a);
+        chain=null;
+        if(a.count()>1 && a.checkBoolean(1)) return ok(true);
+        ICraftingGrid cg=crafting();
+        ImmutableMap<IAEStack<?>,ImmutableList<ICraftingPatternDetails>> index=cg.getCraftingMultiPatterns();
+        return ok(s.walk.valid(k->s.inputs(k,cg,index)));
     }
     private Object[] start(Context c,IAEStack<?> output,double q,ICraftingPatternDetails marker,boolean local) {
         IGrid g=grid();

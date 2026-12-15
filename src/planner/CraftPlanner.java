@@ -10,7 +10,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
-@Mod(modid="occraftplanner", name="OC Craft Planner", version="0.7.0",
+@Mod(modid="occraftplanner", name="OC Craft Planner", version="0.8.0",
      dependencies="required-after:appliedenergistics2;required-after:OpenComputers;required-after:gregtech;required-after:Avaritia",
      acceptableRemoteVersions="*")
 public final class CraftPlanner implements SidedBlock {

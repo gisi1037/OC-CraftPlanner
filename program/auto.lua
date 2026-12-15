@@ -1,4 +1,4 @@
--- AutoPattern 0.7.0 for OC Craft Planner 0.7.0 and GTNH 2.9.1
+-- AutoPattern 0.8.0 for OC Craft Planner 0.8.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -27,30 +27,33 @@ if cmd=="install" then
   return
 end
 local function help()
-  print("auto setup | settings | list | preview | apply | rules")
+  print("auto setup | settings | list | preview | apply | rules | sort")
   print("auto plasma list | remove N  (remembered cooling choices)")
   print("auto base list | add | remove N | import [slot=N]")
   print("slot=1 output=1 request=auto|interface|network|sample")
+  print("plan=missing|complete (use stock or check every production step)")
   print("form=cast|metal heat=ebf|molten cool=split|direct")
   print("gas=xenon includegas=true lubricant=false multiply=1 choices=4")
-  print("alias=Assline (case-sensitive prefix for repeated line inputs)")
+  print("alias=Assline (line prefix) sort=machine|dependency")
   print("quiet (skip ambiguous choices) root (one level)")
   print("addr=main source=reader chest=writer (address prefixes)")
   print("Read an offline full Interface. Use an empty staging")
   print("chest with AE2 blanks. Connect main grid separately.")
 end
-if cmd~="plasma" and cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
+if cmd~="sort" and cmd~="plasma" and cmd~="base" and cmd~="setup" and cmd~="settings" and cmd~="preview" and cmd~="apply" and cmd~="list" and cmd~="rules" then help();return end
 local opt={slot=1,output=1,form="metal",heat="ebf",cool="direct",choices=4,max=4096,
-  addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",alias="Assline",prefer="",quiet=false,root=false}
+  addr="",source="",chest="",gas="xenon",includegas=true,lubricant=false,multiply=1,request="auto",alias="Assline",plan="missing",sort="machine",prefer="",quiet=false,root=false}
 local path="/home/.auto-pattern.cfg"
-local keys={"form","heat","cool","gas","choices","quiet","root","includegas","lubricant","multiply","prefer","slot","output","max","addr","chest","request","source","alias"}
-local labels={"Metal parts","Blast route","Cooling","Preferred gas","Prompt up to","Ambiguous recipes","Scope","Include blast gas","Include lubricant","Batch multiplier","Other priorities","Request slot","Output slot","Graph limit","ME address","Chest address","Request mode","Reader address","Line name prefix"}
+local keys={"form","heat","cool","gas","choices","quiet","root","includegas","lubricant","multiply","prefer","slot","output","max","addr","chest","request","source","alias","plan","sort"}
+local labels={"Metal parts","Blast route","Cooling","Preferred gas","Prompt up to","Ambiguous recipes","Scope","Include blast gas","Include lubricant","Batch multiplier","Other priorities","Request slot","Output slot","Graph limit","ME address","Chest address","Request mode","Reader address","Line name prefix","Planning mode","Chest order"}
 local options={
+  plan={"missing","complete"},sort={"machine","dependency"},
   request={"auto","interface","network","sample"},
   form={"cast","metal"},heat={"ebf","molten"},cool={"split","direct"},
   gas={"nitrogen","helium","argon","radon","neon","krypton","xenon"}
 }
-local desc={auto="Auto (named paper = interface proxy)",interface="Interface proxy",network="Network proxy",sample="Sample output",cast="Fluid solidifier",metal="Metal forming",ebf="Blast furnace",molten="Godforge Molten Module",
+local desc={machine="Machine name (A-Z)",dependency="Dependencies first",missing="Missing only (AE2 fast)",complete="Complete chain (ignore stock)",
+  auto="Auto (named paper = interface proxy)",interface="Interface proxy",network="Network proxy",sample="Sample output",cast="Fluid solidifier",metal="Metal forming",ebf="Blast furnace",molten="Godforge Molten Module",
   split="Separate hot ingot",direct="Direct cooled output"}
 local defaults={}
 for k,v in pairs(opt) do defaults[k]=v end
@@ -385,6 +388,50 @@ end
 local function pick(list,option)
   assert(#list==1,"Found "..#list.." matches for "..option..". Run auto list, then auto setup.")
   return component.proxy(list[1])
+end
+local function sortMachines(rows)
+  for i,r in ipairs(rows) do
+    local machineName=r.machineName or r.machine
+    r.sortKey=table.concat({r.manual and "1" or "0",machineName:lower(),r.label:lower(),name(r.target):lower()},"\0")
+    r.sequence=i
+  end
+  table.sort(rows,function(a,b)
+    if a.sortKey==b.sortKey then return a.sequence<b.sequence end
+    return a.sortKey<b.sortKey
+  end)
+  for _,r in ipairs(rows) do r.sortKey=nil end
+end
+if cmd=="sort" then
+  local chest=pick(chests,"chest")
+  assert(chest.reorderPatterns,"Chest sorting needs OC Craft Planner 0.8.0 on the server.")
+  local cap=assert(chest.patternCapacity())
+  print("Sorting "..describe(chest.address,cap))
+  local start,patterns,skipped=1,{},0
+  while start<=cap.slots do
+    local r=assert(chest.nextBasePattern(start,cap.slots))
+    if r.done then break end
+    assert(r.slot>=start and r.slot<=cap.slots,"Invalid chest scan")
+    start=r.slot+1
+    if r.token and r.label and r.label~="" and r.outputs and r.outputs[1] then
+      r.machineName=r.label:gsub("^Direct EBF","EBF")
+      r.manual=r.label:match("^EDIT %-")
+      r.target=r.outputs[1];r.outputs=nil
+      patterns[#patterns+1]=r
+    else skipped=skipped+1 end
+  end
+  sortMachines(patterns)
+  local tokens,changed={},false
+  for i,r in ipairs(patterns) do
+    if r.sequence~=i then changed=true end
+    tokens[i]=r.token
+  end
+  print(#patterns.." sortable stacks, "..skipped.." unlabeled or unreadable skipped.")
+  if not changed then print("Already in order.");return end
+  io.write("Reorder these patterns in their existing slots? Type yes: ")
+  if io.read()~="yes" then print("Cancelled.");return end
+  local n=assert(chest.reorderPatterns(table.concat(tokens,",")))
+  print("Sorted "..n.." pattern stacks.")
+  return
 end
 if baseCmd=="add" then
   local reader=pick(readers,"source")
@@ -970,7 +1017,7 @@ local function resolve(x,root)
   if r.assembly then label=advanced and "Advanced Assembly Line" or "Assembly Line" end
   if r.gas and not opt.includegas then label=label.." + "..r.gas end
   if r.cut=="lubricant" and not opt.lubricant then label=label.." + lubricant" end
-  return {inputs=scaled,outputs={copy(out,out.size*factor)},label=label,machine=machine(r),crafting=r.crafting}
+  return {inputs=scaled,outputs={copy(out,out.size*factor)},label=label,machine=machine(r),machineName=r.machineName or label,crafting=r.crafting}
 end
 local function requestTarget()
   local request=assert(reader.patternRequest(opt.slot))
@@ -979,7 +1026,7 @@ local function requestTarget()
 end
 assert(me.checkDraft,"Install OC Craft Planner on the server first.")
 if not me.renamedItem then
-  warn("Update the server addon to 0.7.0 for Assembly Line, Dire Crafting and renames.")
+  warn("Update the server addon to 0.8.0 to enable all features.")
 end
 local target,fingerprint,token=requestTarget()
 local mode=opt.request
@@ -1094,15 +1141,80 @@ print("Request "..opt.slot.."/"..opt.output..": "..name(target))
 print(opt.form.." / "..opt.heat.." / "..opt.cool.." / x"..opt.multiply)
 print("Dust: Mixer > "..(packFirst and "Packager > Macerator" or "Macerator > Packager")
   ..(macerate and "" or " (matching ingots only)"))
-if mode=="sample" then work[1]={x=target,root=true}
-else
-  print("Fast simulation: "..mode.." proxy")
-  local list=fastMissing(target,true)
-  done[key(target)]=true
-  if #list==0 then print("Proxy is fully craftable.") end
-  for i=#list,1,-1 do work[#work+1]={x=list[i],root=true} end
+local chain,checked
+local scheduled={}
+local function rawResource(s)
+  return ore(s) or s.type=="fluid" and (gasTier[s.name] or s.name=="lubricant"
+    or s.name=="water" or s.name=="ic2distilledwater")
 end
--- Postorder with an explicit work stack. Fully craftable branches cost one fast job.
+-- The base file stores exact identities separated by NULs. The final field
+-- can itself contain arbitrary binary NBT, including embedded NULs.
+local function uploadBases()
+  local batch={}
+  local function flush()
+    if #batch>0 then assert(me.chainBases(chain,table.unpack(batch)));batch={} end
+  end
+  for id in pairs(bases) do
+    local kind,registry,damage,tag=id:match("^([^%z]+)%z([^%z]+)%z([^%z]+)%z(.*)$")
+    assert(kind and tonumber(damage),"Invalid saved base identity")
+    local b={type=kind,name=registry,damage=tonumber(damage),size=1}
+    if tag:sub(1,5)=="name:" then
+      b.nameOnly=true;b.customName=tag:sub(6);b.hasTag=true
+    elseif tag~="" then b.tag=tag;b.hasTag=true end
+    batch[#batch+1]=b
+    if #batch==32 then flush() end
+  end
+  flush()
+end
+local function gaps(inputs)
+  local args,list={},{}
+  for _,s in ipairs(inputs or {}) do
+    local k=key(s)
+    if not done[k] and not bases[k] and not rawResource(s) then
+      -- Process a previously queued sibling before the draft that needs it.
+      if scheduled[k] then list[#list+1]=s
+      else args[#args+1]=s end
+    end
+  end
+  if inputs and #args==0 then return list end
+  repeat
+    local page=assert(me.chainPage(chain,table.unpack(args)))
+    args={}
+    checked=page.checked
+    if page.cycle then warn("Existing AE2 cycle at "..name(page.cycle)..". Branch stopped.") end
+    for _,s in ipairs(page.missing) do
+      scheduled[key(s)]=true
+      list[#list+1]=s
+    end
+    if page.done then return list end
+    os.sleep(0)
+  until false
+end
+local function seed()
+  if opt.plan=="complete" and not (opt.root and mode=="sample") then
+    assert(me.beginChain,"Complete chain requires the 0.8.0 addon. Update the server and restart.")
+    print("Complete chain: ignoring stored amounts ("..mode..").")
+    chain=assert(me.beginChain(token,opt.output,mode,opt.max))
+    uploadBases()
+    local list=gaps()
+    if mode~="sample" then done[key(target)]=true end
+    for i=#list,1,-1 do
+      local x=list[i]
+      if mode~="sample" and key(x)==key(target) then error("Missing network proxy pattern. Check mode and NBT.",0) end
+      work[#work+1]={x=x,root=key(x)==key(target) or mode~="sample" and not rawResource(x)}
+    end
+    return
+  end
+  if mode=="sample" then work[1]={x=target,root=true}
+  else
+    print("Fast simulation: "..mode.." proxy")
+    local list=fastMissing(target,true)
+    done[key(target)]=true
+    if #list==0 then print("Proxy is fully craftable.") end
+    for i=#list,1,-1 do work[#work+1]={x=list[i],root=true} end
+  end
+end
+-- Postorder traversal. In complete mode only unpatterned identities reach Lua.
 local function expand(task)
   local x=task.x
   local k=key(x)
@@ -1115,12 +1227,12 @@ local function expand(task)
   if visiting[k] then warn("Existing cycle at "..name(x)..". Branch stopped.");return end
   if not identifiable(x) then warn("Unidentified output. Skipping "..name(x));return end
   if bases[k] then print("Saved base: "..name(x));done[k]=true;return end
-  if ore(x) or not task.root and x.type=="fluid" and (gasTier[x.name] or x.name=="lubricant" or x.name=="water" or x.name=="ic2distilledwater") then print("Raw resource: "..name(x));done[k]=true;return end
+  if ore(x) or not task.root and rawResource(x) then print("Raw resource: "..name(x));done[k]=true;return end
   visited=visited+1
   if visited>opt.max then error("Graph limit reached before writing. Increase max or use root.",0) end
   if visited%16==0 then os.sleep(0) end
   visiting[k]=true
-  local p=known(x)
+  local p=chain and {total=0} or known(x)
   local row,children
   if p.emittable then print("Externally supplied: "..name(x))
   elseif p.total>0 then
@@ -1142,7 +1254,7 @@ local function expand(task)
       print("Saved base: "..name(x))
     elseif result==once or not result then print("Base resource: "..name(x))
     else row=check(result,x) end
-    if row and not row.manual and not opt.root then children=row.inputs end
+    if row and not row.manual and not opt.root then children=chain and gaps(row.inputs) or row.inputs end
   end
   work[#work+1]={x=x,finish=true,row=row}
   if children then
@@ -1152,7 +1264,19 @@ local function expand(task)
     end
   end
 end
-while #work>0 do expand(table.remove(work)) end
+local ok,err=pcall(function()
+  seed()
+  while #work>0 do expand(table.remove(work)) end
+  if chain then
+    assert(me.endChain(chain),"Production patterns changed during the check. Run again.")
+    chain=nil
+    print("Complete chain: "..checked.." distinct outputs checked, ignoring stock.")
+  end
+end)
+if not ok then
+  if chain then pcall(me.endChain,chain,true) end
+  error(err,0)
+end
 if cmd=="rules" then
   local ids={}
   for m in pairs(stats) do ids[#ids+1]=m end
@@ -1161,6 +1285,8 @@ if cmd=="rules" then
   print("Candidate counts in this request. No edits.")
   return
 end
+-- Sorting never changes recipe selection or the dependency walk.
+if opt.sort=="machine" then sortMachines(rows) end
 local manual=0
 for i,r in ipairs(rows) do
   if r.manual then manual=manual+1 end

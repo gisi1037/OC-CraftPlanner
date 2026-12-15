@@ -73,6 +73,8 @@ assert(config[path]:find("choices=3") and config[path]:find("root=true"))
 local saved=config[path]
 input={"1","q"};auto("settings");assert(config[path]==saved)
 input={"d","s"};auto("settings");assert(config[path]:find("choices=4"))
+assert(config[path]:find("sort=machine"))
+input={"n","n","21","s"};auto("settings");assert(config[path]:find("sort=dependency"))
 log("Settings save, discard and reset passed")
 do
  local c=package.loaded.component
@@ -427,7 +429,7 @@ do
  assert(#output>0)
  for _,row in ipairs(output) do assert(row.label~="macerator","ingot fed itself through dust") end
  input={"11","-","s"};auto("settings");assert(config[path]:find("prefer=\n"))
- input={"d","s"};auto("settings")
+ input={"d","21","s"};auto("settings")
  log("Radox pulp, saved priorities, scaled proxy, scrap, mixer and loop safety passed")
 end
 -- A freezer's fluid recipe is independent of the hot-ingot shortcut.
@@ -542,7 +544,7 @@ do
 end
 do
  local previous=config[path]
- config[path]=nil
+ config[path]="sort=dependency\n"
  known={}; short=nil; blocked=nil
  local originalStatus,oldGT,oldTables=me.craftStatus,me.getGTRecipes,me.getTableRecipes
  function me.renamedItem(s,label)
@@ -637,6 +639,145 @@ do
  config[path]=previous
  me.craftStatus,me.getGTRecipes,me.getTableRecipes=originalStatus,oldGT,oldTables
  log("Dire 9x9, shapeless choices, 81 distinct inputs, grouping, multiplication, fallback and machine priority passed")
+end
+do
+ local basePath="/home/.auto-pattern-bases"
+ local oldConfig,oldBases=config[path],config[basePath]
+ config[path]="sort=dependency\n";config[basePath]=""
+ fixtures={};short=nil;blocked=nil;planCount=0
+ local oldRequest=me.simulateRequest
+ local called,lastMode,cancel,changed,rounds=0,nil,false,false,0
+ local function id(s) return s.name.."/"..(s.tag or s.customName or "") end
+ local queue,seen,bases
+ local uploaded=0
+ function me.beginChain(token,index,mode,max)
+   assert(token=="exact" and index==1 and max==4096)
+   called=called+1;lastMode=mode
+   queue,seen,bases={target},{},{}
+   return "chain"
+ end
+ function me.chainBases(ticket,...)
+   assert(ticket=="chain")
+   for _,s in ipairs({...}) do bases[id(s)]=true;uploaded=uploaded+1 end
+   return true
+ end
+ function me.chainPage(ticket,...)
+   assert(ticket=="chain")
+   rounds=rounds+1
+   for _,s in ipairs({...}) do queue[#queue+1]=s end
+   local missing={}
+   local s=table.remove(queue,1)
+   if s and not bases[id(s)] and not seen[id(s)] then
+     seen[id(s)]=true
+     local patterns=known[s.name]
+     if s==target and lastMode=="interface" then patterns={{inputs={item("stocked")}}} end
+     if patterns then
+       for _,child in ipairs(patterns[1].inputs) do queue[#queue+1]=child end
+     else missing[1]=s end
+   end
+   return {missing=missing,checked=rounds,done=#queue==0}
+ end
+ function me.endChain(ticket,abort)
+   assert(ticket=="chain");cancel=abort or false;return not changed
+ end
+ local tagged=item("base");tagged.tag="abc\0\255";tagged.hasTag=true
+ local named=item("base");named.hasTag=true;named.nameOnly=true;named.customName="Assline"
+ local function saveBase(x)
+   target=x;auto("base","add")
+ end
+ saveBase(tagged);saveBase(named);saveBase(fluid("coolant"))
+ target=item("machine")
+ known={machine={{inputs={item("stocked"),item("stocked")}}},
+        stocked={{inputs={item("unpatterned"),tagged,named,fluid("coolant")}}},
+        source={{inputs={item("subpart")}}},supply={{inputs={}}}}
+ fixtures.unpatterned={recipe("assembler","source","unpatterned")}
+ fixtures.subpart={recipe("wiremill","supply","subpart")}
+ input={};output={};auto("apply")
+ assert(planCount==1 and #output==0 and called==0)
+ input={"n","n","20","s"};auto("settings")
+ assert(config[path]:find("plan=complete"))
+ input={"yes"};output={};auto("apply")
+ assert(#output==2 and output[1].stacks[1].name=="subpart" and output[2].stacks[1].name=="unpatterned")
+ assert(uploaded==3 and rounds>3 and lastMode=="sample" and planCount==1 and not cancel)
+ input={};output={};auto("apply","plan=missing")
+ assert(planCount==2 and #output==0)
+ target=item("minecraft:paper");target.named=true;target.label="Private proxy";target.hasTag=true
+ function me.simulateRequest()error("complete checks must not request a craft")end
+ input={"yes"};output={};auto("apply","root")
+ assert(lastMode=="interface" and #output==1 and output[1].stacks[1].name=="unpatterned")
+ known[target.name]={{inputs={item("subpart")}}}
+ input={"yes"};output={};auto("apply","request=network")
+ assert(lastMode=="network" and #output==1 and output[1].stacks[1].name=="subpart")
+ target=item("unpatterned")
+ input={"yes"};output={};auto("apply","request=sample")
+ assert(#output==2 and output[2].stacks[1].name=="unpatterned")
+ changed=true;input={"yes"};output={}
+ assert(not pcall(auto,"apply") and #output==0)
+ changed=false
+ local page=me.chainPage
+ function me.chainPage()error("limit reached")end
+ assert(not pcall(auto,"apply") and cancel and #output==0)
+ me.chainPage=page
+ me.beginChain=nil
+ assert(not pcall(auto,"apply") and #output==0)
+ me.simulateRequest=oldRequest
+ config[path]=oldConfig;config[basePath]=oldBases
+ log("Stock-hidden missing patterns, complete chain settings, both proxies, recursive drafts, exact bases and stale scans passed")
+end
+do
+ local cfg=config[path]
+ config[path]=nil;short=nil;known={};fixtures={}
+ target=item("assembly")
+ local parent=recipe("assembler","unused","assembly")
+ parent.machineName="Assembler";parent.suggestedLabel="Assembler Circuit 9"
+ parent.inputs={item("wire"),item("case"),item("other"),item("missing"),item("advanced")}
+ fixtures.assembly={parent}
+ fixtures.wire={recipe("wiremill","raw","wire")}
+ fixtures.case={recipe("assembler","raw","case")}
+ fixtures.other={recipe("assembler","raw","other")}
+ fixtures.advanced={recipe("blastfurnace","raw","advanced")}
+ fixtures.advanced[1].machineName="EBF";fixtures.advanced[1].suggestedLabel="Direct EBF"
+ for _,id in ipairs({"case","other"}) do
+   fixtures[id][1].machineName="Assembler";fixtures[id][1].suggestedLabel="Assembler Circuit 4"
+ end
+ known.raw={{inputs={}}}
+ local oldPrint=print
+ local preview={}
+ print=function(msg)if msg:match("^%d+%. ") then preview[#preview+1]=msg end end
+ input={};output={};auto("preview");assert(#output==0)
+ print=oldPrint
+ input={"yes"};auto("apply")
+ local expected={"case","other","assembly","advanced","wire","missing"}
+ assert(#output==6 and #preview==6)
+ for i,x in ipairs(expected) do
+   assert(output[i].stacks[1].name==x and preview[i]:find("-> 1x "..x,1,true),i.." wrong order")
+ end
+ input={"yes"};output={};auto("apply","sort=dependency")
+ assert(output[1].stacks[1].name=="wire" and output[6].stacks[1].name=="assembly")
+ config[path]=cfg
+ log("Default machine groups, circuit labels, direct EBF, output names, manual last, preview order and dependency override passed")
+end
+do
+ local nextPattern,capacity=writer.nextBasePattern,writer.patternCapacity
+ local labels={[2]="Wiremill",[6]="EDIT - check",[10]="Assembler Circuit 4",[14]="",[18]="Direct EBF"}
+ local written=nil
+ function writer.patternCapacity()return {slots=19,capacity=0,blanks=0,free=0} end
+ function writer.nextBasePattern(first,last)
+   for i=first,last do
+     if labels[i] then return {slot=i,outputs={item("part")},token="s"..i,label=labels[i]} end
+   end
+   return {done=true}
+ end
+ function writer.reorderPatterns(tokens)written=tokens;return 4 end
+ input={"no"};auto("sort");assert(not written)
+ input={"yes"};auto("sort");assert(written=="s10,s18,s2,s6")
+ labels={[1]="Assembler",[2]="Wiremill"};written=nil
+ input={};auto("sort");assert(not written)
+ labels={[2]="Wiremill",[4]="Assembler"}
+ function writer.reorderPatterns()return nil,"Chest changed" end
+ input={"yes"};assert(not pcall(auto,"sort"))
+ writer.nextBasePattern,writer.patternCapacity,writer.reorderPatterns=nextPattern,capacity,nil
+ log("Existing chest sort, cancellation, ignored unlabeled stacks, no-op and stale preview passed")
 end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))

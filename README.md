@@ -1,10 +1,10 @@
-# OC Craft Planner 0.7.0 with AutoPattern
+# OC Craft Planner 0.8.0 with AutoPattern
 
-For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
+For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
 ## Setup
 
-Install [OC-CraftPlanner-0.7.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.7.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
+Install [OC-CraftPlanner-0.8.0.jar](https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/dist/OC-CraftPlanner-0.8.0.jar) in place of any older version in the server mods folder, or the instance mods folder for single player. Restart the server. Use a trusted OC computer with a writable OpenOS disk and three Adapters on its OC cable network.
 
 | Endpoint | Connection | Contents |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Updating from an earlier version.** Replace the addon, restart the server and update the OpenOS script. Version 0.7.0 needs both pieces for Dire Crafting, Assembly Line slots and item renaming. Existing settings are preserved.
+**Updating from an earlier version.** Replace the addon, restart the server and update the OpenOS script. Complete-chain checks, ordered staging and sorting existing patterns need both pieces of 0.8.0. Existing settings are preserved.
 
 AE2 can rebuild its pattern index while a plan is running. The addon compares the inputs of recipes reached by the loop check, including items that had no producer. Equivalent rebuilds, reordered providers and unrelated changes preserve the checked drafts. When dependencies actually change or a check expires, the script rechecks the drafts. It stops on a newly detected loop or after three unsuccessful retries. Review previously staged patterns before restarting an interrupted write.
 
@@ -26,7 +26,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-To install offline from the 0.7.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+To install offline from the 0.8.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -62,10 +62,10 @@ In settings, enter a number to change it. N changes page, S saves, D loads defau
 | --- | --- |
 | Auto | Named Minecraft paper selects Interface proxy. Other outputs select Sample. |
 | Sample | Use the output as a target item or fluid. The request ingredients are ignored. |
-| Interface proxy | The isolated pattern has the actual inputs. AE2 sees that recipe only in a temporary fast simulation. It uses the main grid to resolve ingredients. |
-| Network proxy | The isolated pattern points at an existing recipe on the main network. The selected output including NBT and count is simulated against the main grid. No separate exact match means a stop with a message. |
+| Interface proxy | The isolated pattern has the actual inputs. AutoPattern reads its inputs for the check without installing the recipe. It uses the main grid to resolve ingredients. |
+| Network proxy | The isolated pattern points at an existing recipe on the main network. The main grid must have a pattern for the exact selected output including NBT. Missing-only mode simulates the selected quantity. No separate exact match means a stop with a message. |
 
-For a proxy, encode the same renamed paper as the output. The server passes the exact stack from the reader to the planner using a short-lived token tied to the OC computer. The paper itself is never a draft. If the proxy is already craftable there is nothing to encode. Choosing network mode also works with non-paper targets. For an ordinary target with hidden NBT, the Lua recipe APIs still require OC to expose the tag. A hidden tag is not silently discarded.
+For a proxy, encode the same renamed paper as the output. The server passes the exact stack from the reader to the planner using a short-lived token tied to the OC computer. The paper itself is never a draft. In missing-only mode, a fully supplied proxy produces no drafts. Choosing network mode also works with non-paper targets. For an ordinary target with hidden NBT, the Lua recipe APIs still require OC to expose the tag. A hidden tag is not silently discarded.
 
 ~~~sh
 auto preview request=interface slot=1 output=1
@@ -76,6 +76,33 @@ auto rules
 ~~~
 
 Switches override saved settings for that invocation. Preview and apply each recompute the plan. The root option limits planning to the requested pattern, or to the first set of missing ingredients for a proxy. The rules command counts candidate machine IDs for this request. Recipe choices made during preview last for that run. R saves a base resource immediately, even during preview.
+
+## Planning mode
+
+Setting **20** on page 3 of `auto settings` switches between two ways of finding missing patterns. Leave setting 7 on Recursive to follow newly generated patterns too. The default stays **Missing only**.
+
+| Mode | What it checks |
+| --- | --- |
+| `plan=missing` | AE2 fast simulation uses available stock. If a stocked component fully covers the request, ingredients further upstream need no work for that request. |
+| `plan=complete` | Ignore amounts in storage. Walk the installed patterns reachable from the request, even when AE2 could fill it today. Look up recipes for uncovered outputs and repeat for the inputs of new drafts. |
+
+For example, if a machine needs four circuits and AE2 has ten, a complete check still follows the installed circuit recipe. If a wire in that recipe has no producer, the planner looks up how to make the wire. It does not scan unrelated recipes in your network.
+
+~~~sh
+auto preview plan=complete root=false
+auto apply plan=complete root=false
+auto preview plan=missing
+~~~
+
+The complete check runs in the addon and returns gaps to Lua in pages. It checks each distinct identity once during discovery and rechecks dependencies at the end. It uses the first matching exact recipe, ignores substitutions and alternate routes, and treats externally supplied items and saved bases as stopping points. It reports existing cycles. The separate draft cycle check still examines all registered routes. Review any skipped inputs and EDIT drafts. Coverage does not guarantee machines are available, ingredients are in stock or a craft can run.
+
+The graph limit in setting 14 counts installed dependencies too in complete mode. If the default 4096 is too low, use `max=16384`. Only the selected request is checked. The request count does not change coverage or the batch multiplier. With `root` alone, a sample checks the requested output only and a proxy stops at the first set of uncovered outputs.
+
+## Chest sorting
+
+New drafts default to **machine name A-Z**. Preview and apply use the same order. Within a machine, labels group circuits and molds, then outputs sort by name. Manual EDIT drafts go last. Setting **21 Chest order** on page 3 restores dependency order, or use `auto apply sort=dependency` for one run. The writer fills the lowest writable slots and may relocate blank stacks. It leaves existing encoded patterns and unrelated items alone.
+
+To regroup patterns already in the staging chest, run `auto sort`. Only the chest adapter is needed. Keep the chest idle and type `yes` at the prompt. It uses the labels on processing patterns and groups ordinary crafting patterns under Crafting Table. Unnamed processing patterns, unreadable stacks, blanks and other items stay in place. The command permutes whole pattern stacks among their original slots without re-encoding them. If a selected stack changes or the preview expires, run the command again.
 
 ## Base resources
 
@@ -155,7 +182,7 @@ Each repeated item starts its own sequence. A single slot with 32 items stays on
 
 When a missing item has a custom name, AutoPattern makes a one-for-one processing pattern from the original item to the exact named output. For example, a renamed dreamcraft:CircuitUIV called Assline2 consumes one Any UIV Circuit. Only the display name is removed from the input. Other readable NBT and damage are preserved. Simple custom names also work with raw OC NBT access disabled. Items with additional hidden data are skipped if they cannot be identified.
 
-Recursive mode checks AE2 for each required name and stages missing rename patterns before their parent. Requested-pattern-only mode skips dependencies. Named paper in auto mode still acts as an interface proxy. Use `request=sample` to request a paper rename itself. **Route the rename patterns to your naming setup.** AE2 processing patterns describe a conversion and need an external machine or automation to produce the named stack.
+Recursive mode checks AE2 for each required name and generates missing rename patterns. Choose dependency order to stage them before their parent. Requested-pattern-only mode skips dependencies. Named paper in auto mode still acts as an interface proxy. Use `request=sample` to request a paper rename itself. **Route the rename patterns to your naming setup.** AE2 processing patterns describe a conversion and need an external machine or automation to produce the named stack.
 
 ## Dire Crafting
 
@@ -169,11 +196,14 @@ With no eligible machine recipe, AutoPattern checks Avaritia's Extreme Crafting 
 * Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.
 * Only the primary target is encoded. The machine must have a destination for byproducts. Chemical reactors, chemical plants and fluid separation produce EDIT drafts. A single supported recipe is automatic, 2 to 4 choices prompt, and 5 or more create a placeholder by default. Use quiet to suppress ambiguous recipe prompts. Manual drafts use bedrock as the placeholder input. Never install them before replacing the input. Missing or unreadable outputs are skipped or reported.
-* The fast planner returns only shortages to AutoPattern. Already craftable branches stop immediately. A second server-side dependency check examines exact AE2 inputs across registered alternatives and proposed recipes. Explicit cycles are reported and become placeholders. If even the placeholder would loop the row is skipped. Dynamic substitutions, externally changed patterns or manually edited drafts require separate review. The programmable graph limit defaults to 4096 distinct targets. Raise max to at most 16384 if needed. A single target with more than 256 candidate rows can become a placeholder to bound OC memory.
+* In missing-only mode the fast planner returns only shortages to AutoPattern. Already craftable branches stop immediately. A second server-side dependency check examines exact AE2 inputs across registered alternatives and proposed recipes. Explicit cycles are reported and become placeholders. If even the placeholder would loop the row is skipped. Dynamic substitutions, externally changed patterns or manually edited drafts require separate review. The programmable graph limit defaults to 4096 distinct targets. Raise max to at most 16384 if needed. A single target with more than 256 candidate rows can become a placeholder to bound OC memory.
 
 Apply checks all drafts before requesting yes. Each successful write spends one blank and creates one encoded pattern in an empty slot or in the slot of the last blank in a stack. When full, move completed drafts to separate storage, top up blanks and press Enter. Do not install the patterns until the run finishes. If interrupted, earlier writes remain. Re-running without installing or setting aside existing drafts may duplicate patterns.
 
 ## Addon API additions
+
+* beginChain(token, output, mode, max) starts a read-only coverage walk. Send saved stacks with chainBases(id, ...stacks) before the first chainPage(id). Drain each page until done. Pass new draft inputs to chainPage(id, ...inputs) to extend the same walk. endChain(id) verifies dependencies and releases the walk. Pass true as its second argument to cancel. An idle walk expires after ten minutes.
+* reorderPatterns accepts a comma-separated list of unique nextBasePattern preview tokens. It reorders the unchanged stacks into the selected slots in ascending slot order.
 
 * plannerStatus() reports reader and online capability. patternRequest(slot) works offline and returns outputs, a fingerprint and a server-side token. Use simulateRequest(token, output, mode) from the main adapter in interface or network mode within two minutes. The token is superseded by a new read from that OC computer.
 * craftStatus(stack) reports total and emittable without sending full recipe descriptions. simulateCraft and simulateRequest always select AE2 fast mode. getCraftPlan(ticket, offset, limit, true) omits complete branches and pages only shortages. Use releaseCraftPlan when finished.
@@ -186,7 +216,7 @@ Apply checks all drafts before requesting yes. Each successful write spends one 
 
 ## Verification scope
 
-The Java addon and the separate test harness compiled against the local pack. The OC LuaJ test suite uses simulated adapters. The standalone Java graph tests include chains 5,000 edges deep. The new build has not been verified in a live GTNH world. In particular, verify the disconnected interface, proxy simulation and chest encoding against your own server before batch use.
+The Java addon and the separate test harness compiled against the local pack. The OC LuaJ test suite uses simulated adapters. Offline Java tests cover chains 5,000 edges deep, 15,625 small inventory layouts and a 243-pattern batch. The new build has not been verified in a live GTNH world. In particular, verify the disconnected interface, proxy simulation and chest encoding against your own server before batch use.
 
 ## Check from the OpenOS Lua prompt
 

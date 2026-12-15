@@ -125,7 +125,8 @@ public final class Writer extends ManagedEnvironment {
                     throw new IllegalArgumentException("invalid output quantity");
                 Preview preview=new Preview(c.node().address(),original);
                 previews.put(i,preview);
-                return new Object[]{map("slot",i+1,"count",original.field_77994_a,"outputs",rows,"token",preview.token)};
+                String label=details.isCraftable()?"Crafting Table":original.func_82837_s()?original.func_82833_r():"";
+                return new Object[]{map("slot",i+1,"count",original.field_77994_a,"outputs",rows,"token",preview.token,"label",label)};
             } catch(RuntimeException e) {
                 return new Object[]{map("slot",i+1,"error","Cannot decode all outputs")};
             }
@@ -222,24 +223,59 @@ public final class Writer extends ManagedEnvironment {
         if(!write) return new Object[]{true};
         Staging slots=scan(chest);
         if(slots.capacity==0) return new Object[]{null,"need AE2 blanks and room for drafts"};
-        int i=slots.destination,from=slots.source;
-        if(!chest.func_94041_b(i,p)) return new Object[]{null,"chest rejected pattern"};
-        ItemStack blank=chest.func_70301_a(from).func_77946_l();
-        ItemStack left=blank.func_77946_l();
-        left.field_77994_a--;
+        int i=slots.destination;
+        Map<Integer,ItemStack> changes=slots.changes(
+            slot->chest.func_70301_a(slot).func_77946_l(),
+            stack->--stack.field_77994_a==0?null:stack,p);
+        replaceSlots(chest,changes);
+        return new Object[]{i+1};
+    }
+    @Callback(doc="function(tokens:string):number -- Permute unchanged previewed pattern stacks in their original slots.")
+    public Object[] reorderPatterns(Context c,Arguments a) {
+        IInventory chest=inventory();
+        String[] tokens=a.checkString(0).split(",",-1);
+        if(tokens.length<2 || tokens.length>chest.func_70302_i_()) throw new IllegalArgumentException("invalid pattern count");
+        Map<String,Integer> available=new HashMap<>();
+        for(Map.Entry<Integer,Preview> e:previews.entrySet())
+            if(e.getValue().owner.equals(c.node().address())) available.put(e.getValue().token,e.getKey());
+        Map<Integer,ItemStack> ordered=new LinkedHashMap<>();
+        for(String token:tokens) {
+            Integer slot=available.remove(token);
+            if(slot==null) throw new IllegalArgumentException("Unknown or duplicate pattern preview");
+            Preview preview=previews.get(slot);
+            if(preview.expired() || slot>=chest.func_70302_i_() ||
+                !ItemStack.func_77989_b(preview.original,chest.func_70301_a(slot)))
+                throw new IllegalStateException("Chest changed or preview expired. Run auto sort again.");
+            ordered.put(slot,preview.original);
+        }
+        Map<Integer,ItemStack> changes=Staging.reorder(ordered);
+        replaceSlots(chest,changes);
+        for(int slot:changes.keySet()) previews.remove(slot);
+        return new Object[]{changes.size()};
+    }
+    private static void replaceSlots(IInventory chest,Map<Integer,ItemStack> changes) {
+        Map<Integer,ItemStack> before=new LinkedHashMap<>();
+        for(Map.Entry<Integer,ItemStack> change:changes.entrySet()) {
+            int slot=change.getKey();
+            ItemStack next=change.getValue(),old=chest.func_70301_a(slot);
+            if(next!=null && (!chest.func_94041_b(slot,next) || next.field_77994_a>chest.func_70297_j_()))
+                throw new IllegalStateException("chest rejected pattern or blanks");
+            before.put(slot,old==null?null:old.func_77946_l());
+        }
         try {
-            if(from!=i) chest.func_70299_a(from,left.func_77946_l());
-            chest.func_70299_a(i,p.func_77946_l());
-            if(!ItemStack.func_77989_b(p,chest.func_70301_a(i)) ||
-                (from!=i && !ItemStack.func_77989_b(left,chest.func_70301_a(from))))
-                throw new IllegalStateException("staged pattern or blank count changed");
+            for(Map.Entry<Integer,ItemStack> change:changes.entrySet()) {
+                ItemStack value=change.getValue();
+                chest.func_70299_a(change.getKey(),value==null?null:value.func_77946_l());
+            }
+            for(Map.Entry<Integer,ItemStack> change:changes.entrySet())
+                if(!ItemStack.func_77989_b(change.getValue(),chest.func_70301_a(change.getKey())))
+                    throw new IllegalStateException("staged pattern or blank count changed");
             chest.func_70296_d();
         } catch(RuntimeException e) {
-            if(i!=from) chest.func_70299_a(i,null);
-            chest.func_70299_a(from,blank);
+            for(Map.Entry<Integer,ItemStack> original:before.entrySet())
+                chest.func_70299_a(original.getKey(),original.getValue());
             chest.func_70296_d();
             throw e;
         }
-        return new Object[]{i+1};
     }
 }

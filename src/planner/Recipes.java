@@ -149,18 +149,21 @@ final class Recipes {
                 "outputs",new Object[]{item(furnaceOutput)},"ticks",200);
         }
         GTRecipe r=recipe;
-        return map("machine",machine,"chemicalPlant",machine.equals(RecipeMaps.chemicalPlantRecipes.unlocalizedName),"suggestedLabel",label(),"inputs",parts(true),"outputs",parts(false),
+        return map("machine",machine,"chemicalPlant",machine.equals(RecipeMaps.chemicalPlantRecipes.unlocalizedName),"machineName",machineName(),"suggestedLabel",label(),"inputs",parts(true),"outputs",parts(false),
             "ticks",r.mDuration,"eut",r.mEUt,"specialValue",r.mSpecialValue,
             "specialSlot",r.mSpecialItems!=null,"alternateFluids",r.mAltFluidInputs!=null,
             "alternateItems",r instanceof GTRecipe.GTRecipe_WithAlt);
     }
-    private String label() {
+    private String machineName() {
         String base=machine.substring(machine.lastIndexOf('.')+1).replace('_',' ');
         if(machine.equals(RecipeMaps.assemblerRecipes.unlocalizedName)) base="Assembler";
         else if(machine.equals(RecipeMaps.blastFurnaceRecipes.unlocalizedName)) base="EBF";
         else if(machine.equals(RecipeMaps.fluidSolidifierRecipes.unlocalizedName)) base="Fluid Solidifier";
         if(!base.isEmpty()) base=Character.toUpperCase(base.charAt(0))+base.substring(1);
-        StringBuilder label=new StringBuilder(base);
+        return base;
+    }
+    private String label() {
+        StringBuilder label=new StringBuilder(machineName());
         for(ItemStack s:recipe.mInputs) if(s!=null && s.field_77994_a==0) {
             if("gregtech:gt.integrated_circuit".equals(net.minecraft.item.Item.field_150901_e.func_148750_c(s.func_77973_b())))
                 label.append(" Circuit ").append(s.func_77960_j());
