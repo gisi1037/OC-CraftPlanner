@@ -1,4 +1,4 @@
-# OC Craft Planner 0.8.1 with AutoPattern 0.8.7
+# OC Craft Planner 0.8.1 with AutoPattern 0.8.8
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.7. This Lua update adds the furnace or casting prompt for ingots and excludes both Packager and Unpackager recipes. The bundled installer still contains 0.8.3.
+**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.8. This Lua update labels Assembly Line rename patterns with the exact alias, adds the furnace or casting prompt for ingots and excludes both Packager and Unpackager recipes. The bundled installer still contains 0.8.3.
 
 **Upgrading from 0.8.0 or earlier?** Replace the addon, restart the server, run `reboot` in OpenOS and update AutoPattern. The fix for `AEEssentiaStack cannot be cast to IAEFluidStack` requires the 0.8.1 JAR. Existing settings are preserved.
 
@@ -187,6 +187,8 @@ For each selected Assembly Line recipe in preview or apply, choose **N** or Ente
 Each repeated item starts its own sequence. A single slot with 32 items stays one slot. Fluid inputs keep their original identities. If a generated name would collide with another input of the same item, the planner leaves an EDIT draft. Change the case-sensitive prefix in **auto settings**, page 3, **19 Line name prefix**, then press **S**. To try another prefix for one run, use `auto preview alias=Line`. The generated names will be Line, Line1, Line2 and so on.
 
 ## Renamed items
+
+Assembly Line rename patterns use the exact output alias as their label, starting with `Assline`, `Assline1`, `Assline2` and so on. Machine sorting groups them in numerical order using the prefix in setting 19. The `auto sort` command also recognizes older labels such as `Rename Assline2` and reorders them without rewriting them. Other custom names keep the `Rename` prefix.
 
 When a missing item has a custom name, AutoPattern makes a one-for-one processing pattern from the original item to the exact named output. For example, a renamed dreamcraft:CircuitUIV called Assline2 consumes one Any UIV Circuit. Only the display name is removed from the input. Other readable NBT and damage are preserved. Simple custom names also work with raw OC NBT access disabled. Items with additional hidden data are skipped if they cannot be identified.
 

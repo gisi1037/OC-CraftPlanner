@@ -716,11 +716,12 @@ do
  uiv.damage=5
  target=me.renamedItem(uiv,"Assline2")
  local draft=run("multiply=64")
- assert(not draft.craft and draft.label=="Rename Assline2" and #draft.stacks==2)
+ assert(not draft.craft and draft.label=="Assline2" and #draft.stacks==2)
  assert(draft.stacks[1].customName=="Assline2" and draft.stacks[1].size==1)
  assert(draft.stacks[2].name==uiv.name and not draft.stacks[2].named and draft.stacks[2].damage==5)
  uiv.baseTag="other-data";target=me.renamedItem(uiv,"Custom")
  draft=run()
+ assert(draft.label=="Rename Custom")
  assert(draft.stacks[1].tag=="other-dataCustom" and draft.stacks[2].tag=="other-data")
  log("Name-only without raw NBT, renamed UIV circuit, metadata and unrelated NBT passed")
  local zpm="dreamcraft:CircuitZPM"
@@ -735,6 +736,7 @@ do
  input={"n","yes"};output={};auto("apply","multiply=64")
  assert(#output==4)
  for i,label in ipairs({"Assline","Assline1","Assline2"}) do
+   assert(output[i].label==label)
    assert(output[i].stacks[1].customName==label and output[i].stacks[2].name==zpm)
    assert(output[i].stacks[1].size==1 and output[i].stacks[2].size==1)
  end
@@ -744,6 +746,12 @@ do
  assert(t[1].size==1 and t[2].name=="casing" and not t[3].named and t[3].name==zpm)
  for i=4,6 do assert(t[i].size==1 and t[i].slot==i-1 and t[i].customName==output[i-3].stacks[1].customName) end
  assert(t[7].size==32 and not t[7].named and t[8].type=="fluid" and t[8].size==1152)
+ local savedLine=clone(line.inputs)
+ for i=7,14 do line.inputs[i]=item(zpm);line.inputs[i].slot=i end
+ input={"n","yes"};output={};auto("apply","sort=machine")
+ assert(#output==12 and output[1].label=="Assembly Line")
+ for i=0,10 do assert(output[i+2].label=="Assline"..(i==0 and "" or tostring(i))) end
+ line.inputs=savedLine
  input={"q"};output={};assert(not pcall(auto,"apply") and #output==0)
  input={"n","n","19","TestLine","s"};auto("settings");assert(config[path]:find("alias=TestLine"))
  line.inputs[8]=item("wire",2);line.inputs[8].slot=7
@@ -754,6 +762,7 @@ do
  assert(advanced.label=="Advanced Assembly Line" and t[1].size==64 and t[3].size==64)
  assert(t[4].customName=="TestLine" and t[5].customName=="TestLine1" and t[6].customName=="TestLine2")
  assert(t[7].size==2048 and t[8].size==73728 and t[9].size==128 and t[9].customName=="TestLine")
+ assert(output[1].label=="TestLine" and output[2].label=="TestLine2" and output[3].label=="TestLine")
  assert(output[3].stacks[1].size==1 and output[3].stacks[2].name=="wire")
  input={"","yes"};output={};auto("apply","root","alias=MyLine","multiply=1024")
  assert(#output==1 and output[1].stacks[4].customName=="MyLine" and output[1].stacks[1].size==1)
@@ -913,17 +922,25 @@ end
 do
  local nextPattern,capacity=writer.nextBasePattern,writer.patternCapacity
  local labels={[2]="Wiremill",[6]="EDIT - check",[10]="Assembler Circuit 4",[14]="",[18]="Direct EBF"}
+ local names={}
  local written=nil
  function writer.patternCapacity()return {slots=19,capacity=0,blanks=0,free=0} end
  function writer.nextBasePattern(first,last)
    for i=first,last do
-     if labels[i] then return {slot=i,outputs={item("part")},token="s"..i,label=labels[i]} end
+     if labels[i] then
+       local x=item("part");x.customName=names[i]
+       return {slot=i,outputs={x},token="s"..i,label=labels[i]}
+     end
    end
    return {done=true}
  end
  function writer.reorderPatterns(tokens)written=tokens;return 4 end
  input={"no"};auto("sort");assert(not written)
  input={"yes"};auto("sort");assert(written=="s10,s18,s2,s6")
+ labels={"Assline10","Rename Assline2","Assline","Assline1"}
+ names={"Assline10","Assline2","Assline","Assline1"}
+ input={"yes"};auto("sort");assert(written=="s3,s4,s2,s1")
+ names={}
  labels={[1]="Assembler",[2]="Wiremill"};written=nil
  input={};auto("sort");assert(not written)
  labels={[2]="Wiremill",[4]="Assembler"}

@@ -1,4 +1,4 @@
--- AutoPattern 0.8.7 for OC Craft Planner 0.8.1 and GTNH 2.9.1
+-- AutoPattern 0.8.8 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -394,10 +394,22 @@ local function pick(list,option)
   assert(#list==1,"Found "..#list.." matches for "..option..". Run auto list, then auto setup.")
   return component.proxy(list[1])
 end
+local function lineSuffix(label)
+  if not label or #label>80 or label:sub(1,#opt.alias)~=opt.alias then return end
+  local suffix=label:sub(#opt.alias+1)
+  if suffix=="" or suffix:match("^[1-9]%d*$") then return suffix end
+end
 local function sortMachines(rows)
   for i,r in ipairs(rows) do
     local machineName=r.machineName or r.machine
-    r.sortKey=table.concat({r.manual and "1" or "0",machineName:lower(),r.label:lower(),name(r.target):lower()},"\0")
+    local label,custom=r.label,r.target.customName
+    local suffix=lineSuffix(custom)
+    if suffix and (label==custom or label=="Rename "..custom) then
+      -- Group old and new rename labels, ordering 2 before 10.
+      machineName="rename"
+      label=string.format("%02d",#suffix)..suffix
+    end
+    r.sortKey=table.concat({r.manual and "1" or "0",machineName:lower(),label:lower(),name(r.target):lower()},"\0")
     r.sequence=i
   end
   table.sort(rows,function(a,b)
@@ -1023,7 +1035,8 @@ local function resolve(x,root)
       return placeholder(x,"check rename")
     end
     if visiting[key(base)] then return loopDraft(x) end
-    return {inputs={copy(base,1)},outputs={copy(x,1)},machine="rename",label=#name(x)<=60 and "Rename "..name(x) or "Rename"}
+    local label=lineSuffix(x.customName) and x.customName or (#name(x)<=60 and "Rename "..name(x) or "Rename")
+    return {inputs={copy(base,1)},outputs={copy(x,1)},machine="rename",label=label}
   end
   local t,why,cooling,casting=candidates(x)
   if casting then
