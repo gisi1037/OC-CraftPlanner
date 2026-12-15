@@ -333,13 +333,46 @@ furnace.inputs[1].form="dust";furnace.inputs[1].material="Alloy"
 local mixer=recipe("mixer","raw","mixed")
 mixer.inputs[1].form="dust"
 fixtures[target.name]={extract,melt}
-fixtures["alloy-ingot"]={furnace}
+local casting=recipe("fluidsolidifier","unused","alloy-ingot")
+casting.inputs={item("mold",0),clone(target)}
+casting.inputs[1].reusable=true
+fixtures["alloy-ingot"]={furnace,casting}
 fixtures.mixed={mixer}
+-- Molten is already an ancestor. The cyclic casting option must never be offered.
 input={"yes"};output={};auto("apply")
 assert(#output==3 and output[1].label=="mixer" and output[2].label=="furnace" and output[3].label=="fluidextractor")
 input={"yes"};output={};auto("apply","heat=molten")
 assert(#output==2 and output[2].label=="fog_molten" and #output[2].stacks==2)
 log("End-to-end mixer, furnace, fluid extraction and molten paths passed")
+do
+ local molten=target
+ target=item("alloy-ingot");target.form="ingot";target.material="Alloy"
+ local function pick(answer,...)
+   input={answer,"yes"};output={};auto("apply","root",...)
+   return output[1]
+ end
+ assert(pick("1","form=cast").label=="furnace")
+ local cast=pick("2","form=metal","multiply=64")
+ assert(cast.label=="fluidsolidifier" and #cast.stacks==2)
+ assert(cast.stacks[2].name==molten.name and cast.stacks[2].size==9216)
+ assert(pick("").stacks[2].name=="minecraft:bedrock")
+ assert(not pick("b"))
+ assert(not pcall(pick,"q") and #output==0)
+ assert(run("form=cast").label=="furnace")
+ local other=clone(furnace);other.inputs[1].name="alternate-dust"
+ fixtures[target.name]={other,casting,furnace}
+ assert(pick("2","choices=2").label=="fluidsolidifier")
+ fixtures[target.name]={casting}
+ input={"yes"};output={};auto("apply","root")
+ assert(#output==1 and output[1].label=="fluidsolidifier")
+ fixtures[target.name]={furnace,casting}
+ fixtures[molten.name]={extract}
+ input={"2","yes"};output={};auto("apply","heat=ebf")
+ assert(#output==2 and output[1].label:find("LOOP") and output[2].label=="fluidsolidifier")
+ fixtures[molten.name]={extract,melt}
+ target=molten
+ log("Furnace and casting choice, scaling, variant counts, base, cancel and loop checks passed")
+end
 -- The addon can return a stale snapshot as nil, reason or raise it as an OC error.
 do
  local original=me.checkDraft

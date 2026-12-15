@@ -1,4 +1,4 @@
-# OC Craft Planner 0.8.1 with AutoPattern 0.8.6
+# OC Craft Planner 0.8.1 with AutoPattern 0.8.7
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,7 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.6. This Lua update excludes both Packager and Unpackager recipes. The bundled installer still contains 0.8.3.
+**Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.7. This Lua update adds the furnace or casting prompt for ingots and excludes both Packager and Unpackager recipes. The bundled installer still contains 0.8.3.
 
 **Upgrading from 0.8.0 or earlier?** Replace the addon, restart the server, run `reboot` in OpenOS and update AutoPattern. The fix for `AEEssentiaStack cannot be cast to IAEFluidStack` requires the 0.8.1 JAR. Existing settings are preserved.
 
@@ -204,7 +204,8 @@ With no eligible machine recipe, AutoPattern checks Avaritia's Extreme Crafting 
 * AutoPattern ignores Packager and Unpackager recipes. It drops both IDs from older priority lists when you next save settings.
 * Prefer an extruder or casting for rods according to mode. The lathe is a fallback. Blocks prefer casting in casting mode and otherwise compression. Prefer a mixer's alloy dust before smelting. Do not expand ore processing. Base dusts and base fluids are supply boundaries.
 * Ordinary and dense plates use bending or casting. Superdense plates normally use 64 regular plates in a compressor. Casting mode still prefers an available Fluid Solidifier recipe. Special recipes such as Hexanite casting and Proto-Halkonite cooling use the inputs registered by GregTech.
-* Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. Regular smeltable ingots use the furnace. No machine mode changes the requested product into a different form.
+* When an ingot has both a regular Furnace recipe and a Fluid Solidifier recipe, choose **1** for smelting or **2** for casting. The choice applies to this ingot for the current run. Enter creates a placeholder. B, R and Q work as usual. The recipe prompt limit applies to variants within the chosen machine. Quiet mode keeps the previous automatic priorities. If molten metal is already an ancestor in the chain, the planner excludes casting from that same fluid to prevent a loop.
+* Direct cooling combines a hot-ingot blast with a matched 1:1 freezer step. It assumes the machine line cools automatically. Separate mode keeps a freezer pattern and a hot-ingot dependency. EBF molten production uses ingots plus fluid extraction. Godforge mode prefers direct molten outputs. No machine mode changes the requested product into a different form.
 * Gas selection groups equivalent blast recipes. A sole required gas is allowed. Otherwise prefer the selected gas and then the lowest recipe time within the tier ceiling. The order is nitrogen, helium, argon, radon, neon, krypton, xenon, oganesson. Oganesson is reserved for required routes. A tier conflict becomes a manual draft. Cutters prefer lubricant. Omitted gas, lubricant, molds, circuits and other nonconsumed inputs must be supplied by the machine. The pattern label records the machine and nonconsumed tools.
 * Only the primary target is encoded. The machine must have a destination for byproducts. Chemical reactors, chemical plants and fluid separation produce EDIT drafts. A single supported recipe is automatic, 2 to 4 choices prompt, and 5 or more create a placeholder by default. Use quiet to suppress ambiguous recipe prompts. Manual drafts use bedrock as the placeholder input. Never install them before replacing the input. Missing or unreadable outputs are skipped or reported.
 * In missing-only mode the fast planner returns only shortages to AutoPattern. Already craftable branches stop immediately. A second server-side dependency check examines exact AE2 inputs across registered alternatives and proposed recipes. Explicit cycles are reported and become placeholders. If even the placeholder would loop the row is skipped. Dynamic substitutions, externally changed patterns or manually edited drafts require separate review. The programmable graph limit defaults to 4096 distinct targets. Raise max to at most 16384 if needed. A single target with more than 256 candidate rows can become a placeholder to bound OC memory.

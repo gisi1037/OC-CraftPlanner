@@ -1,4 +1,4 @@
--- AutoPattern 0.8.6 for OC Craft Planner 0.8.1 and GTNH 2.9.1
+-- AutoPattern 0.8.7 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -509,9 +509,9 @@ local function text(stacks)
   return table.concat(t," + ")
 end
 local once,always={},{}
-local function ask(list,describe,x)
+local function ask(list,describe,x,limit)
   if #list==1 then return list[1] end
-  if opt.quiet or #list>opt.choices or #list==0 then return end
+  if opt.quiet or #list>(limit or opt.choices) or #list==0 then return end
   for i,r in ipairs(list) do print(i..") "..describe(r)) end
   print("Base resource: "..name(x).."  B this run / R remember")
   while true do
@@ -771,6 +771,10 @@ local function prioritize(t,x)
       t=only(t,function(r)return machine(r)~="vacuumfreezer" end)
     end
   end
+  -- Pick the machine before applying the per-machine recipe prompt limit.
+  if f=="ingot" and not opt.quiet and has(t,"furnace") and has(t,"fluidsolidifier") then
+    return dustFeed(by(t,"furnace"),x),by(t,"fluidsolidifier")
+  end
   if f=="ingot" or f=="ingotHot" or hot then
     if opt.heat=="molten" and has(t,"fluidsolidifier") and (has(t,"vacuumfreezer") or has(t,"blastfurnace")) then
       return by(t,"fluidsolidifier")
@@ -881,10 +885,11 @@ local function candidates(x,blastOnly)
       return route=="normal"
     end)
   end
-  t=prioritize(t,x)
+  local routes,casting=prioritize(t,x)
   local function order(a,b)return machine(a)..text(a.inputs)<machine(b)..text(b.inputs) end
-  table.sort(t,order);table.sort(cooling,order)
-  return t,nil,cooling
+  table.sort(routes,order);table.sort(cooling,order)
+  if casting then table.sort(casting,order) end
+  return routes,nil,cooling,casting
 end
 local function direct(r,x)
   local ins=consumed(r)
@@ -1020,7 +1025,17 @@ local function resolve(x,root)
     if visiting[key(base)] then return loopDraft(x) end
     return {inputs={copy(base,1)},outputs={copy(x,1)},machine="rename",label=#name(x)<=60 and "Rename "..name(x) or "Rename"}
   end
-  local t,why,cooling=candidates(x)
+  local t,why,cooling,casting=candidates(x)
+  if casting then
+    print("Choose how to make "..name(x))
+    t=ask({t,casting},function(routes)
+      if #routes==1 then return describeRecipe(routes[1],x) end
+      local label=routes==casting and "Fluid Solidifier" or "Furnace"
+      return label.." ("..#routes.." recipes)"
+    end,x,2)
+    if t==once or t==always then return t end
+    if not t then return placeholder(x,"ingot route") end
+  end
   if cooling and #cooling>0 then
     t=chooseCooling(x,t,cooling)
     if t==once or t==always then return t end
