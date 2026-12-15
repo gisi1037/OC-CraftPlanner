@@ -421,11 +421,11 @@ do
  setRoutes("packager","macerator")
  fixtures.part[1].inputs[1].form="dustTiny"
  fixtures.part[2].inputs[1].form="gem"
- assert(run().label=="packager")
+ input={"yes"};apply("root");assert(#output==0,"Tiny piles must not become a Packager draft")
  assert(run("prefer=macerator,packager").label=="macerator")
- assert(run("prefer=packager,macerator").label=="packager")
+ assert(run("prefer=packager,macerator").label=="macerator")
  fixtures.part[2].inputs[1].form="ore"
- assert(run("prefer=macerator,packager").label=="packager")
+ input={"yes"};apply("root","prefer=macerator,packager");assert(#output==0)
  fixtures.part[2].inputs[1].form="gem"
  local pair=clone(fixtures.part)
  for j=3,270 do fixtures.part[j]=recipe("macerator","scrap"..j,"part") end
@@ -506,12 +506,15 @@ do
  checkIngot(run())
  checkIngot(run("prefer=macerator,packager"))
  fixtures[pulp.name]={scrap,grind,tiny,small}
- input={"1","yes"};output={};auto("apply","root","prefer=packager,macerator")
- assert(output[1].label=="packager")
- input={"11","lathe,cuttingsaw","11","P","s"};auto("settings")
- assert(config[path]:find("prefer=packager,macerator,lathe,cuttingsaw"))
+ checkIngot(run("prefer=packager,macerator"))
+ local saved=config[path].."\nprefer=packager,lathe,unpackager,cuttingsaw\n"
+ config[path]=saved
+ checkIngot(run())
+ assert(config[path]==saved)
+ input={"11","P","s"};auto("settings")
+ assert(config[path]:find("prefer=lathe,cuttingsaw\n"))
  input={"11","M","11","","s"};auto("settings")
- assert(config[path]:find("prefer=macerator,packager,lathe,cuttingsaw"))
+ assert(config[path]:find("prefer=macerator,lathe,cuttingsaw\n"))
  target=item("proxy");short={name="proxy",list={clone(pulp)}};short.list[1].missing=64
  input={"yes"};output={};auto("apply","request=network","multiply=64")
  assert(#output==1);checkIngot(output[1]);assert(output[1].stacks[2].size==64)
@@ -522,7 +525,9 @@ do
  assert(run().label=="mixer")
  fixtures[pulp.name]={small,grind}
  blocked=ingot.name;assert(run().label:find("LOOP"));blocked=nil
- grind.outputs[1].chance=5000;assert(run().label=="packager")
+ grind.outputs[1].chance=5000
+ input={"yes"};output={};auto("apply","root","prefer=packager")
+ assert(#output==0,"Small piles must not become a Packager draft")
  grind.outputs[1].chance=10000
  target=ingot;known={}
  local smelt=recipe("furnace","src","out")
@@ -634,7 +639,7 @@ do
  assert(#output==1 and output[1].label=="extruder" and lookups==0,"Machine recipes must exclude the hand saw")
  input={"11","macerator,packager,cuttingsaw,lathe","11","E","11","e","s"}
  auto("settings")
- assert(config[path]:find("prefer=extruder,macerator,packager,cuttingsaw,lathe"))
+ assert(config[path]:find("prefer=extruder,macerator,cuttingsaw,lathe"))
  local result=run("multiply=64")
  assert(result.label=="extruder" and #result.stacks==2 and result.stacks[1].size==512)
  assert(result.stacks[2].name=="ingot" and result.stacks[2].size==64)

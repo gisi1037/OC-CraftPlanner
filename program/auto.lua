@@ -1,4 +1,4 @@
--- AutoPattern 0.8.5 for OC Craft Planner 0.8.1 and GTNH 2.9.1
+-- AutoPattern 0.8.6 for OC Craft Planner 0.8.1 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -69,7 +69,13 @@ local function parse(k,v)
   elseif k=="alias" then
     if #v<=40 and v:match("%S") and not v:find("%c") then return v end
   elseif k=="prefer" then
-    if #v<180 and v:match("^[%w%._,%-]*$") then return v end
+    if #v<180 and v:match("^[%w%._,%-]*$") then
+      local keep={}
+      for id in v:gmatch("[^,]+") do
+        if id~="packager" and id~="unpackager" then keep[#keep+1]=id end
+      end
+      return table.concat(keep,",")
+    end
   elseif options[k] then
     for _,value in ipairs(options[k]) do if value==v then return v end end
   end
@@ -152,25 +158,24 @@ local function settings()
         if k=="prefer" then
           print("Current: "..display("prefer"))
           print("E puts Extruder first, keeping other priorities.")
-          print("M puts Macerator first. P puts Packager first.")
+          print("M puts Macerator first. Packager and Unpackager are disabled.")
           print("Enter keeps current. - clears. S saves on menu.")
         end
         local hint=({choices="1-10",max="1-16384",multiply="positive integer",slot="1-512",output="1-64"})[k] or "Enter clears"
         if k=="alias" then hint="e.g. Assline" end
-        if k=="prefer" then hint="E/M/P or comma list" end
+        if k=="prefer" then hint="E/M or comma list" end
         io.write(labels[tonumber(a)].." ("..hint.."): ")
         local v=io.read() or ""
         if k~="alias" then v=v:lower():gsub("%s+","") end
         if k=="prefer" then
-          local order=({e={"extruder"},m={"macerator","packager"},p={"packager","macerator"}})[v]
-          if order then
-            local moved={}
-            for _,id in ipairs(order) do moved[id]=true end
+          local first=({e="extruder",m="macerator"})[v]
+          if first then
+            local order={first}
             for id in opt.prefer:gmatch("[^,]+") do
-              if not moved[id] then order[#order+1]=id end
+              if id~=first then order[#order+1]=id end
             end
             v=table.concat(order,",")
-          elseif v=="" then v=opt.prefer
+          elseif v=="" or v=="p" then v=opt.prefer
           elseif v=="-" then v="" end
         end
         local ok,new=pcall(parse,k,v)
@@ -655,10 +660,9 @@ local function dustFeed(t,x)
 end
 -- Prefer the actual ingot-to-dust recipe over machine-part recycling.
 -- "Pulp" is a display name. Match GT material IDs, never translated names.
-local macerate,packFirst=false,false
+local macerate=false
 for id in opt.prefer:gmatch("[^,]+") do
   if id=="macerator" then macerate=true;break end
-  if id=="packager" then packFirst=true end
 end
 local function ingotFeed(r,x,out)
   local mat=x.material
@@ -676,10 +680,9 @@ local function ingotFeed(r,x,out)
 end
 local function dustRank(m,ingot)
   if m=="mixer" then return 1 end
-  if m=="packager" then return packFirst and 2 or 5 end
   if m=="macerator" then
-    if ingot then return 3 end
-    if macerate then return 4 end
+    if ingot then return 2 end
+    if macerate then return 3 end
   end
 end
 -- Classify direct cooling separately from recipes that use plasma as an
@@ -803,12 +806,11 @@ local function candidates(x,blastOnly)
     if key(r.outputs[1])~=key(x) and not (m=="fog_molten" and x.type=="fluid" and out.slot==1) then return end
     if m=="macerator" and (f~="dust" or (out.chance or 10000)~=10000) then return end
     if m=="orewasher" or m=="thermalcentrifuge" or m=="sifter" then return end
-    if m=="packager" and not (f=="dust" and (contains(r,"dustTiny") or contains(r,"dustSmall"))) then return end
     local ingot=m=="macerator" and ingotFeed(r,x,out)
     local rank=f=="dust" and dustRank(m,ingot)
     if f=="dust" and not rank then return end
     if (f=="ingot" or f=="ingotHot") and (contains(r,"block") or contains(r,"nugget")) then loop=true;return end
-    if m=="unpackager" then return end
+    if m=="packager" or m=="unpackager" then return end
     if m=="fluidextractor" and x.type=="fluid" and not contains(r,"ingot") then return end
     for _,s in ipairs(r.inputs) do
       if ore(s) then return end
@@ -829,7 +831,7 @@ local function candidates(x,blastOnly)
       return
     end
     -- Discard lower-ranked dust routes before the recipe cap. Hundreds of
-    -- scrap recipes must never hide a valid alloy mixer or preferred packager.
+    -- scrap recipes must never hide a valid alloy mixer or matching ingot.
     if rank then
       if rank>bestDust then return end
       if rank<bestDust then groups={};count=0;bestDust=rank end
@@ -857,8 +859,6 @@ local function candidates(x,blastOnly)
       end
       return true
     end)
-  elseif f=="dust" and bestDust==5 and (macerate or cmd=="rules") then
-    print(name(x)..": no eligible Macerator recipe returned. Using Packager.")
   end
   -- A crafting grid is a fallback. Never mix it into machine choices or
   -- let a large number of hand recipes consume the machine candidate limit.
@@ -1201,8 +1201,7 @@ local visited=0
 local work={}
 print("Request "..opt.slot.."/"..opt.output..": "..name(target))
 print(opt.form.." / "..opt.heat.." / "..opt.cool.." / x"..opt.multiply)
-print("Dust: Mixer > "..(packFirst and "Packager > Macerator" or "Macerator > Packager")
-  ..(macerate and "" or " (matching ingots only)"))
+print("Dust: Mixer > Macerator"..(macerate and "" or " (matching ingots only)"))
 local chain,checked
 local scheduled={}
 -- Report custom AE2 channels separately. Their labels are not item IDs.
