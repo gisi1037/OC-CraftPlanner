@@ -779,6 +779,72 @@ do
  writer.nextBasePattern,writer.patternCapacity,writer.reorderPatterns=nextPattern,capacity,nil
  log("Existing chest sort, cancellation, ignored unlabeled stacks, no-op and stale preview passed")
 end
+do
+ local old=config[path]
+ config[path]=nil;known={};fixtures={};short=nil
+ target=item("gregtech:gt.neutroniumHeatCapacitor")
+ local cool=recipe("vacuumfreezer",target.name,target.name)
+ cool.inputs[1].damage=32767
+ local make=recipe("assembler","plateDenseNeutronium",target.name)
+ make.inputs={item("plateDenseNeutronium",8),item("stickLongNetherite",4)}
+ fixtures[target.name]={cool,make}
+ local built=run("cool=direct","multiply=64")
+ assert(built.label=="assembler","a wildcard capacitor is a refill, not production")
+ assert(built.stacks[1].size==64 and built.stacks[2].size==512 and built.stacks[3].size==256)
+ assert(run("cool=split","prefer=vacuumfreezer").label=="assembler")
+ local used=clone(cool);used.inputs[1].damage=100
+ fixtures[target.name]={used,make}
+ assert(run("cool=direct").label=="assembler","prefer production over repair with fixed damage")
+ fixtures[target.name]={cool}
+ assert(run().label:find("LOOP"),"refill-only loop")
+ target=item("cooled-component")
+ fixtures[target.name]={recipe("vacuumfreezer","warm-component",target.name)}
+ assert(run("cool=direct").label=="vacuumfreezer","ordinary cooling is not a direct blast")
+ log("Neutronium heat capacitor production, wildcard recharge loop and non-ingot cooling passed")
+ target=item("insulated-cable")
+ local function coat(dust,rubber,ticks,batch)
+   local r=recipe("cable","wire",target.name)
+   r.ticks=ticks;r.eut=8;r.specialValue=0
+   r.inputs={item("wire",batch),item(dust),fluid(rubber,batch*36)}
+   r.outputs[1].size=batch;r.suggestedLabel="Cable";r.machineName="Cable"
+   return r
+ end
+ local assembler=recipe("assembler","wire",target.name)
+ local all={assembler}
+ for _,dust in ipairs({"PVC","PDMS"}) do
+   for _,rubber in ipairs({"SBR","silicone"}) do
+     all[#all+1]=coat(dust,rubber,400,4)
+     all[#all+1]=coat("small-"..dust,rubber,100,1)
+   end
+ end
+ fixtures[target.name]=all
+ local original=me.getGTRecipes
+ local pages=0
+ function me.getGTRecipes(x,offset)
+   local out={}
+   for n=offset+1,math.min(offset+3,#all) do out[#out+1]=clone(all[n]) end
+   pages=pages+1
+   return {entries=out,next=offset+#out,done=offset+#out==#all}
+ end
+ local result=run("multiply=64","choices=1")
+ assert(pages==3 and result.label=="L.A.T.E.X.","pick the last NEI cable recipe across pages")
+ assert(#result.stacks==4 and result.stacks[1].size==256 and result.stacks[2].size==256)
+ assert(result.stacks[3].name=="PDMS" and result.stacks[3].size==64)
+ assert(result.stacks[4].name=="silicone" and result.stacks[4].size==9216)
+ assert(run("prefer=assembler").label=="assembler")
+ me.getGTRecipes=original
+ local high=coat("best","rubber",50,1);high.eut=32
+ local bad=coat("invalid","rubber",500,4);bad.eut=64;bad.inputs[2].damage=32767
+ fixtures[target.name]={high,all[2],bad}
+ assert(run().stacks[3].name=="best","EU/t takes precedence and invalid inputs are skipped")
+ local simple=coat("circuit","rubber",100,1)
+ simple.inputs[2].size=0;simple.inputs[2].reusable=true;simple.suggestedLabel="Cable Circuit 24"
+ fixtures[target.name]={simple,assembler}
+ local single=run()
+ assert(single.label=="L.A.T.E.X. Circuit 24" and #single.stacks==3)
+ config[path]=old
+ log("Cable NEI order, paged ties, x64 batches, circuit, explicit preference and unsafe input passed")
+end
 -- Install from the same string the addon returns, validate and restore backup.
 local program=assert(open("../program/auto.lua","rb"))
 local data=program:read("*a");program:close()

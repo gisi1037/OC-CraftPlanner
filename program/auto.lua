@@ -1,4 +1,4 @@
--- AutoPattern 0.8.0 for OC Craft Planner 0.8.0 and GTNH 2.9.1
+-- AutoPattern 0.8.1 for OC Craft Planner 0.8.0 and GTNH 2.9.1
 local component=require("component")
 local args={...}
 local cmd=args[1] or "preview"
@@ -702,6 +702,25 @@ local function coolingRoute(r,x,material)
   end
   return "normal"
 end
+-- GTNH 2.9.1's L.A.T.E.X. uses GTRecipe.compareTo in NEI. Rows arrive
+-- in registration order, so replace on ties before grouping loses that order.
+local function cableOrder(r,out)
+  if r.specialSlot or (out.chance or 10000)~=10000 or out.size<1 then return end
+  local fluids,items=0,0
+  for _,s in ipairs(r.inputs) do
+    if s.type=="fluid" then fluids=fluids+1 else items=items+1 end
+    if not s.reusable and s.size~=0 and (not identifiable(s) or (s.chance or 10000)~=10000) then return end
+  end
+  return {r.eut or 0,r.ticks or 0,r.specialValue or 0,fluids,items}
+end
+local function laterCable(a,b)
+  if not b then return true end
+  for i=1,#a do if a[i]~=b[i] then return a[i]>b[i] end end
+  return true
+end
+local function hotCooling(r)
+  return machine(r)=="vacuumfreezer" and contains(r,"ingotHot")
+end
 local function prioritize(t,x)
   local f=form(x)
   if has(t,"wiremill") then return by(t,"wiremill") end
@@ -727,7 +746,14 @@ local function prioritize(t,x)
     if has(t,"fluidextractor") then return by(t,"fluidextractor") end
     if has(t,"fog_molten") then return dustFeed(by(t,"fog_molten"),x) end
   end
-  if f=="ingot" or f=="ingotHot" or has(t,"vacuumfreezer") then
+  local hot=false
+  if x.type~="fluid" and has(t,"vacuumfreezer") then
+    for _,r in ipairs(t) do if hotCooling(r) then hot=true;break end end
+    if not hot and has(t,"assembler") then
+      t=only(t,function(r)return machine(r)~="vacuumfreezer" end)
+    end
+  end
+  if f=="ingot" or f=="ingotHot" or hot then
     if opt.heat=="molten" and has(t,"fluidsolidifier") and (has(t,"vacuumfreezer") or has(t,"blastfurnace")) then
       return by(t,"fluidsolidifier")
     end
@@ -743,12 +769,14 @@ local function prioritize(t,x)
     t=selectIf(t,function(r)return machine(r)~="cuttingsaw" or r.cut=="lubricant" end)
   end
   for id in opt.prefer:gmatch("[^,]+") do if has(t,id) then return by(t,id) end end
+  if has(t,"cable") then return by(t,"cable") end
   return t
 end
 local visiting,done,rows,stats={},{},{},{}
 local function candidates(x,blastOnly)
   local groups,loop,count={},false,0
   local bestDust,ingotLoop=math.huge,false
+  local cable,cableRank
   local f=form(x)
   local function accept(r)
     local m=machine(r)
@@ -768,6 +796,10 @@ local function candidates(x,blastOnly)
     if m=="fluidextractor" and x.type=="fluid" and not contains(r,"ingot") then return end
     for _,s in ipairs(r.inputs) do
       if ore(s) then return end
+      -- A damaged/warm copy of the same item is a reset recipe. Wildcard
+      -- damage (32767) otherwise bypasses the exact-stack cycle check.
+      if m=="vacuumfreezer" and x.type~="fluid" and s.name==x.name
+          and (s.damage==32767 or s.wildcard) and not s.reusable then loop=true;return end
       if s.name and visiting[key(s)] and not s.reusable then
         loop=true
         if ingot then ingotLoop=true end
@@ -775,6 +807,11 @@ local function candidates(x,blastOnly)
       end
     end
     stats[m]=(stats[m] or 0)+1
+    if m=="cable" then
+      local order=cableOrder(r,out)
+      if order and laterCable(order,cableRank) then cable,cableRank=r,order end
+      return
+    end
     -- Discard lower-ranked dust routes before the recipe cap. Hundreds of
     -- scrap recipes must never hide a valid alloy mixer or preferred packager.
     if rank then
@@ -786,6 +823,11 @@ local function candidates(x,blastOnly)
   end
   local all=pages(me.getGTRecipes,x,accept,true)
   local t,blocked=variants(groups)
+  if cable then
+    cable.machineName="L.A.T.E.X."
+    cable.suggestedLabel=cable.machineName..((cable.suggestedLabel or ""):match("^[Cc]able( .*)$") or "")
+    t[#t+1]=cable
+  end
   if ingotLoop and bestDust~=1 then
     print(name(x)..": ingot would loop back to this dust.")
     -- If this dust feeds its own ingot, a rod or block made from that
@@ -986,7 +1028,7 @@ local function resolve(x,root)
   local r=choose(t)
   if r==once or r==always then return r end
   if not r then return placeholder(x,#t.." choices") end
-  if x.type~="fluid" and machine(r)=="vacuumfreezer" and opt.cool=="direct" then
+  if x.type~="fluid" and hotCooling(r) and opt.cool=="direct" then
     local routes,reason=direct(r,x)
     if not routes then return placeholder(x,reason or "check direct cooling") end
     r=choose(routes)

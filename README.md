@@ -1,4 +1,4 @@
-# OC Craft Planner 0.8.0 with AutoPattern
+# OC Craft Planner 0.8.0 with AutoPattern 0.8.1
 
 For GTNH 2.9.1 with AE2 rv3-beta-1104-GTNH, OpenComputers 1.12.71-GTNH, GT5U 5.09.54.275 and Avaritia 1.100. This is a test build. Use a test world first. Planning never submits crafts. Encoding only occurs after confirmation.
 
@@ -16,7 +16,9 @@ The reader can be unpowered. Do not connect it to the main AE2 grid. The program
 
 ## Install or update AutoPattern
 
-**Updating from an earlier version.** Replace the addon, restart the server and update the OpenOS script. Complete-chain checks, ordered staging and sorting existing patterns need both pieces of 0.8.0. Existing settings are preserved.
+**Already on addon 0.8.0?** Use the wget command below to install AutoPattern 0.8.1. The heat capacitor and cable fixes are in Lua. Existing settings are preserved.
+
+**Older addons.** Replace the addon, restart the server, run reboot in OpenOS to refresh cached adapter methods and then update the script.
 
 AE2 can rebuild its pattern index while a plan is running. The addon compares the inputs of recipes reached by the loop check, including items that had no producer. Equivalent rebuilds, reordered providers and unrelated changes preserve the checked drafts. When dependencies actually change or a check expires, the script rechecks the drafts. It stops on a newly detected loop or after three unsuccessful retries. Review previously staged patterns before restarting an interrupted write.
 
@@ -26,7 +28,7 @@ With an Internet Card, run this at the OpenOS shell. The -f flag replaces the in
 wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/auto.lua /bin/auto.lua
 ~~~
 
-To install offline from the 0.8.0 JAR, type lua at the OpenOS prompt. This one-line installer finds an attached planner and uses the script bundled in the addon.
+For an offline install of 0.8.1, copy program/auto.lua from the repository to /bin/auto.lua. The original 0.8.0 JAR bundles the older 0.8.0 script. To install that bundled version, type lua at the OpenOS prompt and run the following line.
 
 ~~~lua
 local c=require("component"); for a in c.list() do if c.methods(a).autoPattern~=nil then local s=c.proxy(a).autoPattern();assert(load(s))("install",s);return end end;print("No planner found")
@@ -131,6 +133,10 @@ The list is stored separately in /home/.auto-pattern-bases. Matching uses the re
 ### Component recipes
 
 The planner checks machine recipes first. It queries crafting grids only when no eligible machine candidate remains and the material rules allow a crafting grid. A machine that requires manual editing still produces an EDIT draft. Loop checks still apply.
+
+For the **1G Neutronium Heat Capacitor**, the Assembler uses eight dense Neutronium plates and four long Netherite rods. The Vacuum Freezer needs an existing capacitor. AutoPattern skips these wildcard reset recipes and only applies the direct blast shortcut when the freezer consumes a hot ingot.
+
+For **insulated cables**, AutoPattern defaults to the last eligible **L.A.T.E.X.** recipe in GTNH 2.9.1 NEI order. The ranking uses EU/t, duration, special value, fluid slot count and item slot count, with registration order breaking ties. Circuit settings remain in the machine. An explicit machine preference in setting 11 can override the default. Use `auto preview prefer=cable` to force the L.A.T.E.X. route when available.
 
 For Annealed Copper Bolts, open `auto settings`, enter `11`, enter `E` and then `S` to save. E moves Extruder to the front of Other priorities while preserving the rest of the list. This chooses the extruder over the cutting saw when both are available. One ingot produces eight bolts. The Extruder Shape stays in the machine. The specific rules for wire, plates, rods, blocks and casting are applied before Other priorities.
 
