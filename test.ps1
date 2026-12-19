@@ -13,8 +13,10 @@ try {
     if ($LASTEXITCODE) {throw "Complete chain test failed"}
     & "$Jdk\bin\javac.exe" -cp $oc -d build test\Run.java
     if ($LASTEXITCODE) {throw "LuaJ harness compilation failed"}
-    Copy-Item test\auto.lua build\test.lua
     Set-Location build
-    & "$Jdk\bin\java.exe" -cp "$oc;." Run
-    if ($LASTEXITCODE) {throw "LuaJ tests failed"}
+    foreach ($program in "auto","dtpf") {
+        Copy-Item "..\test\$program.lua" test.lua
+        & "$Jdk\bin\java.exe" -cp "$oc;." Run
+        if ($LASTEXITCODE) {throw "$program LuaJ tests failed"}
+    }
 } finally {Pop-Location}

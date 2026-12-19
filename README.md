@@ -14,6 +14,35 @@ Install [OC-CraftPlanner-0.8.1.jar](https://raw.githubusercontent.com/gisi1037/O
 
 The reader can be unpowered. Do not connect it to the main AE2 grid. The program leaves the request in place. Keep the chest and AE2 pattern registry idle while applying. Use the **Compressed Chest** for 243 slots. For 243 drafts, put in three stacks of 64 blanks and one stack of 51. Leave the other slots empty. The Infinity Chest uses a special insertion slot and is unsupported. Do not install the test harness jar in a normal game.
 
+## DTPF convergence patterns
+
+The separate [dtpf.lua](program/dtpf.lua) command works with the existing 0.8.1 addon and the three adapters above. It reads AutoPattern's saved address prefixes the first time you configure it. It stores its own settings in `/home/.dtpf.cfg` and leaves AutoPattern unchanged.
+
+~~~sh
+wget -f https://raw.githubusercontent.com/gisi1037/OC-CraftPlanner/main/program/dtpf.lua /bin/dtpf.lua
+dtpf settings
+dtpf preview
+dtpf apply
+~~~
+
+1. Enter the tier and **working amperage** of the single laser target hatch, the number of crafts per pattern, and the forge controller's fallback catalyst. Read the amps configured in the hatch GUI. The computer does not read the physical hatch. For example, `dtpf set tier=UIV amps=256 multiply=64 catalyst=DTCC` saves those values without a menu. Run `dtpf list` to inspect adapters and `dtpf set addr=abcd source=1234 chest=5678` with your own prefixes to resolve ambiguous connections.
+2. Put an encoded sample pattern in the disconnected interface with the desired item or fluid in output 1. The sample count and ingredients are ignored. Slot 1 is the default. Use `dtpf preview slot=all` or `dtpf apply slot=all` to scan the whole interface. You can also select a specific sample with `slot=3 output=2` and override settings for one run with e.g. `multiply=4`.
+3. Choose a recipe if several match. Each command resolves the choices afresh. The preview shows heat, base EU/t, overclocks, catalyst before and after the discount, and the final pattern quantities. In apply, type `yes` to stage the displayed patterns. Apply works without a prior preview. The program checks the main grid for loops and consumes one blank per draft. It keeps the sample patterns, omits reusable tools and byproducts, and encodes only the selected product. It does not recursively pattern ingredients or replace installed patterns.
+
+**Use only with Convergence active at the full 50% fuel discount.** Check the forge's heat and maintain the discount. A cold forge or a different power setting can consume a different amount. Recreate patterns after changing laser settings. If the recipe already takes excited catalyst, that type wins. Otherwise match the controller setting in the table.
+
+| Controller | Code | Excited catalyst |
+| --- | --- | --- |
+| 1 | DTCC | Crude |
+| 2 | DTPC | Prosaic |
+| 3 | DTRC | Resplendent |
+| 4 | DTEC | Exotic |
+| 5 | DTSC | Stellar |
+
+The [GT5U calculation](https://github.com/GTNewHorizons/GT5-Unofficial/blob/5.09.55.47/src/main/java/gregtech/common/tileentities/machines/multi/MTEPlasmaForge.java#L894-L934) counts full 4× power steps from recipe EU/t up to hatch voltage × working amps, including fractional-tick overclocks. The script adds the extra catalyst to the recipe amount, halves it, and rounds up for a built-in catalyst or down for an appended catalyst. Only then does it scale the pattern. The extra in the scanner is the undiscounted increase.
+
+To check a recipe without adapters, run `dtpf calc tier=UIV amps=256 eut=2000000000 ticks=400 catalyst=DTCC multiply=64`. This example has no built-in catalyst and gives 27,557 L per craft, or 1,763,648 L per pattern. For a recipe with an existing catalyst specify its code and its NEI quantity with e.g. `catalyst=DTSC base=1000`.
+
 ## Install or update AutoPattern
 
 **Already on addon 0.8.1?** Use the wget command below for AutoPattern 0.8.8. This Lua update labels Assembly Line rename patterns with the exact alias, adds the furnace or casting prompt for ingots and excludes both Packager and Unpackager recipes. The bundled installer still contains 0.8.3.
